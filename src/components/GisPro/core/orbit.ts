@@ -13,6 +13,8 @@ export interface OrbitController {
   setPitchRange(min: number, max: number): void;
   setAutoRotate(active: boolean): void;
   isAutoRotating(): boolean;
+  /** 锁定轨道中心：旋转 / 缩放都围绕该点，平移失效；null 恢复自由平移。 */
+  setLockTarget(target: { x: number; z: number } | null): void;
   destroy(): void;
 }
 
@@ -41,6 +43,7 @@ export function createOrbitController(options: OrbitOptions): OrbitController {
   let pinchDistance = 0;
   let multiTouch = false;
   let autoRotate = false;
+  let lockTarget: { x: number; z: number } | null = null;
   let minPitch = DEFAULT_MIN_PITCH;
   let maxPitch = DEFAULT_MAX_PITCH;
   // 左键平移、右键或 Ctrl+左键旋转：像地图一样先把视野挪到目标区域，再决定看角度。
@@ -64,7 +67,19 @@ export function createOrbitController(options: OrbitOptions): OrbitController {
     desired.heading = state.heading;
     desired.pitch = state.pitch;
     desired.range = state.range;
+    if (lockTarget) {
+      desired.x = lockTarget.x;
+      desired.z = lockTarget.z;
+    }
     clampState(desired);
+  };
+
+  const setLockTarget = (target: { x: number; z: number } | null): void => {
+    lockTarget = target ? { x: target.x, z: target.z } : null;
+    if (lockTarget) {
+      desired.x = lockTarget.x;
+      desired.z = lockTarget.z;
+    }
   };
 
   const pointerDistance = (): number => {
@@ -124,7 +139,7 @@ export function createOrbitController(options: OrbitOptions): OrbitController {
     moved += Math.abs(dx) + Math.abs(dy);
     if (moved < 1) return;
 
-    if (gesture === "pan") {
+    if (gesture === "pan" && !lockTarget) {
       const scale = (desired.range * 1.1) / Math.max(320, canvas.clientHeight || 1080);
       const vertical = scale / Math.max(0.35, Math.sin(Math.abs(desired.pitch) * (Math.PI / 180)));
       const rad = desired.heading * (Math.PI / 180);
@@ -196,6 +211,10 @@ export function createOrbitController(options: OrbitOptions): OrbitController {
     if (autoRotate && !dragging && pointers.size === 0) {
       desired.heading += 2.2 * dt;
     }
+    if (lockTarget) {
+      desired.x = lockTarget.x;
+      desired.z = lockTarget.z;
+    }
 
     const k = 1 - Math.exp(-9 * Math.min(dt, 0.08));
     state.heading += (desired.heading - state.heading) * k;
@@ -226,6 +245,7 @@ export function createOrbitController(options: OrbitOptions): OrbitController {
       autoRotate = active;
     },
     isAutoRotating: () => autoRotate,
+    setLockTarget,
     destroy: () => {
       canvas.removeEventListener("pointerdown", handlePointerDown);
       window.removeEventListener("pointermove", handlePointerMove);

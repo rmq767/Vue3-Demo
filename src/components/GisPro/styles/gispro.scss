@@ -1668,7 +1668,9 @@
 }
 
 .af-detail__actions {
-  display: flex;
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(0, 1fr);
   gap: 6px;
   margin-top: 10px;
 }
@@ -2931,8 +2933,53 @@
   }
 }
 
-.af-detail__actions .af-btn {
+/* 详情卡操作：等宽三格，恢复被全局 button 重置清掉的按钮外观 */
+.af-page .af-detail__actions .af-btn {
+  width: 100%;
+  min-width: 0;
+  height: 30px;
+  padding: 0 8px;
+  overflow: hidden;
+  color: var(--af-ink-secondary);
   font-size: 11px;
+  font-weight: 400;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  border: 1px solid var(--af-line-soft);
+  border-radius: var(--af-radius-xs);
+}
+
+.af-page .af-detail__actions .af-btn:not(.af-btn--primary):not(.af-btn--ghost) {
+  background: var(--af-deep);
+}
+
+.af-page .af-detail__actions .af-btn:not(.af-btn--primary):not(.af-btn--ghost):hover {
+  color: var(--af-ink);
+  background: var(--af-surface-alt);
+  border-color: var(--af-line-strong);
+}
+
+.af-page .af-detail__actions .af-btn--ghost {
+  color: var(--af-ink-muted);
+  background: transparent;
+}
+
+.af-page .af-detail__actions .af-btn--ghost:hover {
+  color: var(--af-ink);
+  border-color: var(--af-line-strong);
+}
+
+.af-page .af-detail__actions .af-btn--primary {
+  color: var(--af-on-primary);
+  font-weight: 500;
+  background: var(--af-primary);
+  border-color: transparent;
+}
+
+.af-page .af-detail__actions .af-btn--primary:hover {
+  color: var(--af-on-primary);
+  background: var(--af-primary-hover);
+  border-color: transparent;
 }
 
 .af-overview {

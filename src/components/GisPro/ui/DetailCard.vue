@@ -130,8 +130,7 @@ function closeDetail(): void {
         <template v-if="!inTrajectory">
           <button
             v-if="canFollow"
-            class="af-btn"
-            :class="{ 'af-btn--primary': !state.following }"
+            class="af-btn af-btn--primary"
             type="button"
             @click="toggleFollow"
           >

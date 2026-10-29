@@ -240,6 +240,7 @@ export function createEngine(
 
   const clearSelection = (): void => {
     stopFollow();
+    orbit?.setLockTarget(null);
     if (trajectoryMode) closeWellTrajectory();
     const hadSelection = Boolean(selectedId);
     selectedId = null;
@@ -266,6 +267,7 @@ export function createEngine(
     const block = field.blocks.find((item) => item.id === id);
     if (!block) return;
     stopFollow();
+    orbit?.setLockTarget(null);
     tour?.stop();
     focusOrigin = null;
     selectedId = null;
@@ -291,6 +293,7 @@ export function createEngine(
     const platform = findPlatform(field, id);
     if (!platform) return;
     stopFollow();
+    orbit?.setLockTarget(null);
     tour?.stop();
     focusOrigin = null;
     selectedId = null;
@@ -328,6 +331,7 @@ export function createEngine(
     const well = findWell(field, wellId);
     if (!well) return;
     selectById(wellId, false);
+    orbit?.setLockTarget(null);
     focusOrigin = null;
     tourTrajectory = true;
     trajectoryMode = true;
@@ -373,6 +377,7 @@ export function createEngine(
     cesiumBase.setUnderground(false);
     labels.setEnabled(labelsVisible);
     orbit?.setPitchRange(-85, -14);
+    orbit?.setLockTarget(null);
     callbacks.onLayer?.("labels", labelsVisible);
     callbacks.onSceneMode?.("surface");
     animateCamera(script.overview, 1.15);
@@ -382,6 +387,7 @@ export function createEngine(
     const well = findWell(field, id);
     if (!well) return;
     selectById(id, false);
+    orbit?.setLockTarget(null);
     focusOrigin = null;
     tourTrajectory = false;
     callbacks.onTourTrajectory?.(false);
@@ -446,6 +452,7 @@ export function createEngine(
     following = false;
     followId = null;
     followCurve = null;
+    orbit?.setLockTarget({ x: rig.state.x, z: rig.state.z });
     orbit?.sync();
     callbacks.onFollow?.(false);
   };
@@ -456,6 +463,7 @@ export function createEngine(
     if (trajectoryMode) closeWellTrajectory();
     tour?.stop();
     stopFollow(false);
+    orbit?.setLockTarget(null);
     if (selectedId !== id) selectById(id, false);
     if (selectedId !== id) return;
     const points = pipeline.path.map((point) => new THREE.Vector3(point.x, 5, point.z));
@@ -502,6 +510,8 @@ export function createEngine(
             Math.floor((target as { path: { x: number; z: number }[] }).path.length / 2)
           ]
         : (target as { pos: { x: number; z: number } }).pos;
+    // 选中即锁定轨道中心：之后旋转 / 缩放都围绕该物体，不把它拖出画面。
+    orbit?.setLockTarget({ x: pos.x, z: pos.z });
     animateCamera(
       {
         x: pos.x,
@@ -563,7 +573,8 @@ export function createEngine(
 
   const handleInteract = (): void => {
     if (destroyed) return;
-    stopFollow();
+    // 跟随期间忽略拖拽 / 缩放，由按钮或切换选中结束跟随。
+    if (following) return;
     if (cameraTween) {
       cameraTween.kill();
       cameraTween = null;
@@ -751,7 +762,14 @@ export function createEngine(
     focusFeature,
     clearSelection,
     followPipeline: (id: string) => startFollow(id),
-    stopFollow: () => stopFollow(),
+    stopFollow: () => {
+      stopFollow();
+      if (selectedKind === "pipeline" && selectedId) {
+        // 手动停下时管线仍选中：把当前机位中心锁在管线上，后续旋转 / 缩放不飘走。
+        orbit?.setLockTarget({ x: rig.state.x, z: rig.state.z });
+        orbit?.sync();
+      }
+    },
     setLayer: (key: LayerKey, visible: boolean) => {
       if (key === "wells") {
         facilities.wellGroup.visible = visible;
@@ -785,6 +803,7 @@ export function createEngine(
     playTour: () => {
       if (trajectoryMode && !tourTrajectory) closeWellTrajectory();
       stopFollow();
+      orbit?.setLockTarget(null);
       focusOrigin = null;
       tour?.play();
     },
@@ -795,23 +814,28 @@ export function createEngine(
     resumeTour: () => {
       if (trajectoryMode && !tourTrajectory) closeWellTrajectory();
       stopFollow();
+      orbit?.setLockTarget(null);
       focusOrigin = null;
       tour?.resume();
     },
     nextChapter: () => {
       if (trajectoryMode && !tourTrajectory) closeWellTrajectory();
       stopFollow();
+      orbit?.setLockTarget(null);
       focusOrigin = null;
       tour?.next();
     },
     goToChapter: (index: number) => {
       if (trajectoryMode && !tourTrajectory) closeWellTrajectory();
       stopFollow();
+      orbit?.setLockTarget(null);
       focusOrigin = null;
       tour?.goTo(index);
     },
     resetView: () => {
       if (trajectoryMode) closeWellTrajectory();
+      stopFollow();
+      orbit?.setLockTarget(null);
       focusOrigin = null;
       animateCamera(script.overview, 1.15);
     },
