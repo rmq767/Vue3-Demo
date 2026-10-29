@@ -34,6 +34,10 @@ const kindLabel = computed(() => {
   return "气田概览";
 });
 
+const canFollow = computed(
+  () => selected.value?.kind === "pipeline" && selected.value.status === "normal",
+);
+
 const overviewText = computed(() => {
   const stats = state.stats;
   return `${stats.platformCount ?? 6} 个平台 / ${stats.totalWells} 口井 / ${stats.stationCount ?? 8} 座站库 · ${stats.pipelineCount ?? 12} 条管线`;
@@ -41,6 +45,12 @@ const overviewText = computed(() => {
 
 function focus(): void {
   if (selected.value) actions.focus(selected.value.id);
+}
+
+function toggleFollow(): void {
+  if (!selected.value) return;
+  if (state.following) actions.stopFollow();
+  else actions.followPipeline(selected.value.id);
 }
 
 function openTrajectory(): void {
@@ -118,7 +128,22 @@ function closeDetail(): void {
 
       <div class="af-detail__actions">
         <template v-if="!inTrajectory">
-          <button class="af-btn af-btn--primary" type="button" @click="focus">
+          <button
+            v-if="canFollow"
+            class="af-btn"
+            :class="{ 'af-btn--primary': !state.following }"
+            type="button"
+            @click="toggleFollow"
+          >
+            <AfIcon :name="state.following ? 'pause' : 'play'" :size="14" />
+            {{ state.following ? "停止跟随" : "跟随流向" }}
+          </button>
+          <button
+            class="af-btn"
+            :class="{ 'af-btn--primary': !canFollow }"
+            type="button"
+            @click="focus"
+          >
             <AfIcon name="focus" :size="14" /> 聚焦目标
           </button>
           <button

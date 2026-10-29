@@ -30,6 +30,18 @@ import { createEffects, type EffectsSystem } from "../scene/effects";
 import { createWellTrajectory, type WellTrajectoryView } from "../scene/wellTrajectory";
 import { DEFAULT_THEME, getSceneTheme, type ThemeMode } from "../styles/tokens";
 
+/** 跟随流向：镜头沿管线的巡游速度（米/秒）与时长边界。 */
+const FOLLOW_SPEED = 280;
+const FOLLOW_MIN_DURATION = 5;
+const FOLLOW_MAX_DURATION = 13;
+/** 跟随镜头的俯角、视距（首尾拉远），以及向前看点距离。 */
+const FOLLOW_PITCH = -30;
+const FOLLOW_RANGE = 950;
+const FOLLOW_EDGE_RANGE = 1_300;
+const FOLLOW_LOOKAHEAD = 180;
+/** 实线填充领先镜头，让填充头落在画面中前部而不是脚下。 */
+const FOLLOW_FILL_LEAD = 200;
+
 export interface EngineElements {
   stage: HTMLElement;
   cesium: HTMLElement;
@@ -52,6 +64,7 @@ export interface EngineCallbacks {
   onImagery?: (status: ImageryStatus) => void;
   onSceneMode?: (mode: "surface" | "trajectory") => void;
   onTourTrajectory?: (active: boolean) => void;
+  onFollow?: (following: boolean) => void;
   onCaption?: (label: string, subtitle: string) => void;
   onLayer?: (key: LayerKey, visible: boolean) => void;
   onFps?: (fps: number) => void;
@@ -132,6 +145,12 @@ export function createEngine(
   let activeAlarmIds = new Set<string>();
   // 记录点选聚焦前的视角，取消聚焦时回到这里，避免相机继续绕旧目标旋转。
   let focusOrigin: CameraState | null = null;
+  let following = false;
+  let followId: string | null = null;
+  let followCurve: THREE.CatmullRomCurve3 | null = null;
+  let followLength = 0;
+  let followT = 0;
+  let followDuration = 0;
   let started = false;
   let destroyed = false;
   let frameDt = 0.016;
@@ -164,11 +183,31 @@ export function createEngine(
     if (notify) callbacks.onLayer?.("labels", visible);
   };
 
+  const stopFollow = (notify = true): void => {
+    const wasFollowing = following;
+    following = false;
+    followId = null;
+    followCurve = null;
+    followLength = 0;
+    followT = 0;
+    pipelines.setFollow(null);
+    if (!wasFollowing) return;
+    if (cameraTween) {
+      cameraTween.kill();
+      cameraTween = null;
+    }
+    cameraAnimating = false;
+    orbit?.sync();
+    if (notify) callbacks.onFollow?.(false);
+  };
+
   const animateCamera = (
     to: Partial<CameraState>,
     duration = 1,
     onDone?: () => void,
+    keepFollow = false,
   ): void => {
+    if (!keepFollow) stopFollow();
     cameraTween?.kill();
     cameraAnimating = true;
     orbit?.setAutoRotate(false);
@@ -195,10 +234,12 @@ export function createEngine(
     labels.setSelected(id);
     effects.setSelection(detail.kind, id);
     pipelines.setSelected(detail.kind === "pipeline" ? id : null);
-    if (focusCamera) focusFeature(id);
+    if (!focusCamera) return;
+    focusFeature(id);
   };
 
   const clearSelection = (): void => {
+    stopFollow();
     if (trajectoryMode) closeWellTrajectory();
     const hadSelection = Boolean(selectedId);
     selectedId = null;
@@ -224,6 +265,7 @@ export function createEngine(
   const focusBlock = (id: string): void => {
     const block = field.blocks.find((item) => item.id === id);
     if (!block) return;
+    stopFollow();
     tour?.stop();
     focusOrigin = null;
     selectedId = null;
@@ -248,6 +290,7 @@ export function createEngine(
   const focusPlatform = (id: string): void => {
     const platform = findPlatform(field, id);
     if (!platform) return;
+    stopFollow();
     tour?.stop();
     focusOrigin = null;
     selectedId = null;
@@ -366,9 +409,80 @@ export function createEngine(
     );
   };
 
+  const followPose = (t: number, alignHeading = false): CameraState => {
+    const curve = followCurve;
+    if (!curve) return { ...rig.state };
+    const lookAhead = Math.min(FOLLOW_LOOKAHEAD, followLength * 0.25) / followLength;
+    const point = curve.getPointAt(Math.min(1, t + lookAhead));
+    const tangent = curve.getTangentAt(Math.min(0.9999, t));
+    let heading = (Math.atan2(tangent.x, -tangent.z) * 180) / Math.PI;
+    if (alignHeading) {
+      // 入镜时取与当前朝向最近的等价角，避免绕远路转一大圈。
+      const delta = ((((heading - rig.state.heading) % 360) + 540) % 360) - 180;
+      heading = rig.state.heading + delta;
+    }
+    const edge = Math.min(1, Math.min(t, 1 - t) / 0.12);
+    return {
+      x: point.x,
+      z: point.z,
+      height: 5,
+      heading,
+      pitch: FOLLOW_PITCH,
+      range: FOLLOW_EDGE_RANGE + (FOLLOW_RANGE - FOLLOW_EDGE_RANGE) * edge,
+    };
+  };
+
+  const advanceFollow = (dt: number): void => {
+    if (!following || !followCurve) return;
+    followT = Math.min(1, followT + dt / followDuration);
+    Object.assign(rig.state, followPose(followT));
+    if (followId) {
+      const lead = Math.min(FOLLOW_FILL_LEAD, followLength * 0.1) / followLength;
+      pipelines.setFollow(followId, Math.min(1, followT + lead));
+    }
+    if (followT < 1) return;
+    // 跟随结束保留满格实线，直到取消选中、切换目标或重新跟随。
+    if (followId) pipelines.setFollow(followId, 1);
+    following = false;
+    followId = null;
+    followCurve = null;
+    orbit?.sync();
+    callbacks.onFollow?.(false);
+  };
+
+  const startFollow = (id: string): void => {
+    const pipeline = findPipeline(field, id);
+    if (!pipeline || pipeline.status !== "running") return;
+    if (trajectoryMode) closeWellTrajectory();
+    tour?.stop();
+    stopFollow(false);
+    if (selectedId !== id) selectById(id, false);
+    if (selectedId !== id) return;
+    const points = pipeline.path.map((point) => new THREE.Vector3(point.x, 5, point.z));
+    if (points.length < 2) return;
+    const curve = new THREE.CatmullRomCurve3(points);
+    const length = curve.getLength();
+    if (length < 1) return;
+    if (!focusOrigin) focusOrigin = { ...rig.state };
+    followId = id;
+    followCurve = curve;
+    followLength = length;
+    followT = 0;
+    followDuration = Math.min(
+      FOLLOW_MAX_DURATION,
+      Math.max(FOLLOW_MIN_DURATION, length / FOLLOW_SPEED),
+    );
+    following = true;
+    pipelines.setFollow(id, 0);
+    callbacks.onFollow?.(true);
+    // 先飞到起点机位，再按帧推进；这段过渡不打断跟随状态。
+    animateCamera(followPose(0, true), 1.1, undefined, true);
+  };
+
   const focusFeature = (id: string): void => {
     const detail = buildFeatureDetail(field, id);
     if (!detail) return;
+    stopFollow();
     const wasTrajectory = trajectoryMode;
     if (wasTrajectory) closeWellTrajectory();
     if (wasTrajectory) focusOrigin = { ...script.overview };
@@ -449,6 +563,7 @@ export function createEngine(
 
   const handleInteract = (): void => {
     if (destroyed) return;
+    stopFollow();
     if (cameraTween) {
       cameraTween.kill();
       cameraTween = null;
@@ -520,7 +635,8 @@ export function createEngine(
     elapsed += dt;
 
     if (!cameraAnimating && !tour?.isPlaying()) {
-      orbit?.update(dt);
+      if (following) advanceFollow(dt);
+      else orbit?.update(dt);
     }
     rig.apply();
 
@@ -546,7 +662,7 @@ export function createEngine(
     if (destroyed) return;
     cameraSync.sync(stage.camera, cesiumBase.viewer.camera);
     facilities.update(elapsed, frameDt);
-    pipelines.update(elapsed);
+    pipelines.update(elapsed, rig.state.range);
     effects.update(elapsed);
     wellTrajectory.update(elapsed);
 
@@ -617,6 +733,8 @@ export function createEngine(
       wellTrajectory,
       focusFeature,
       clearSelection,
+      startFollow,
+      stopFollow,
       handlePick,
       openWellTrajectory,
       closeWellTrajectory,
@@ -632,6 +750,8 @@ export function createEngine(
   return {
     focusFeature,
     clearSelection,
+    followPipeline: (id: string) => startFollow(id),
+    stopFollow: () => stopFollow(),
     setLayer: (key: LayerKey, visible: boolean) => {
       if (key === "wells") {
         facilities.wellGroup.visible = visible;
@@ -643,6 +763,7 @@ export function createEngine(
       } else if (key === "pipelines") {
         pipelines.group.visible = visible;
         labels.setKindEnabled("pipeline", visible);
+        if (!visible) stopFollow();
       } else if (key === "blocks") {
         facilities.blockGroup.visible = visible;
         labels.setKindEnabled("block", visible);
@@ -663,6 +784,7 @@ export function createEngine(
     closeWellTrajectory,
     playTour: () => {
       if (trajectoryMode && !tourTrajectory) closeWellTrajectory();
+      stopFollow();
       focusOrigin = null;
       tour?.play();
     },
@@ -672,16 +794,19 @@ export function createEngine(
     },
     resumeTour: () => {
       if (trajectoryMode && !tourTrajectory) closeWellTrajectory();
+      stopFollow();
       focusOrigin = null;
       tour?.resume();
     },
     nextChapter: () => {
       if (trajectoryMode && !tourTrajectory) closeWellTrajectory();
+      stopFollow();
       focusOrigin = null;
       tour?.next();
     },
     goToChapter: (index: number) => {
       if (trajectoryMode && !tourTrajectory) closeWellTrajectory();
+      stopFollow();
       focusOrigin = null;
       tour?.goTo(index);
     },

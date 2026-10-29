@@ -30,6 +30,7 @@ export interface HudState {
   stats: Stats;
   alarms: Alarm[];
   selected: FeatureDetail | null;
+  following: boolean;
   hover: HoverInfo;
   search: SearchItem[];
   reservoirs: Reservoir[];
@@ -105,6 +106,7 @@ export const state = reactive<HudState>({
   stats: emptyStats(),
   alarms: [],
   selected: null,
+  following: false,
   hover: {
     visible: false,
     x: 0,
@@ -149,6 +151,7 @@ export function initStore(field: FieldData): void {
   state.sceneMode = "surface";
   state.tourTrajectory = false;
   state.selected = null;
+  state.following = false;
   state.stats = createStats(field, 0);
   state.search = createSearchIndex(field);
   state.alarms = [];
@@ -166,6 +169,10 @@ export function setAlarms(alarms: Alarm[]): void {
 
 export function setSelected(detail: FeatureDetail | null): void {
   state.selected = detail;
+}
+
+export function setFollowing(following: boolean): void {
+  state.following = following;
 }
 
 export function setHover(hover: HoverInfo): void {
@@ -250,6 +257,12 @@ export function showToast(message: string): void {
 export const actions = {
   focus(id: string): void {
     api?.focusFeature(id);
+  },
+  followPipeline(id: string): void {
+    api?.followPipeline(id);
+  },
+  stopFollow(): void {
+    api?.stopFollow();
   },
   clearSelection(): void {
     api?.clearSelection();

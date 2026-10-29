@@ -15,6 +15,8 @@ export interface DebugInfo {
 export interface GisProEngineApi {
   focusFeature(id: string): void;
   clearSelection(): void;
+  followPipeline(id: string): void;
+  stopFollow(): void;
   setLayer(key: LayerKey, visible: boolean): void;
   setTheme(theme: ThemeMode): void;
   openWellTrajectory(id: string): void;

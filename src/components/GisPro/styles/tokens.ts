@@ -134,6 +134,8 @@ export interface ScenePalette {
   pipeStopped: string;
   pipeCasing: string;
   pipeCasingOpacity: number;
+  pipeFlow: string;
+  pipeFlowOpacity: number;
   blockFillOpacity: number;
   selection: string;
   alarm: string;
@@ -184,6 +186,8 @@ export const SCENE_THEMES: Record<ThemeMode, ScenePalette> = {
     pipeStopped: "#64748B",
     pipeCasing: "#F4F8FA",
     pipeCasingOpacity: 0.9,
+    pipeFlow: "#F2FEFF",
+    pipeFlowOpacity: 0.95,
     blockFillOpacity: 0.18,
     selection: "#0B6E99",
     alarm: "#B3261E",
@@ -223,6 +227,8 @@ export const SCENE_THEMES: Record<ThemeMode, ScenePalette> = {
     pipeStopped: "#94A3B8",
     pipeCasing: "#02090C",
     pipeCasingOpacity: 0.75,
+    pipeFlow: "#D6FBFF",
+    pipeFlowOpacity: 0.9,
     blockFillOpacity: 0.17,
     selection: "#7DD3FC",
     alarm: "#F87171",
