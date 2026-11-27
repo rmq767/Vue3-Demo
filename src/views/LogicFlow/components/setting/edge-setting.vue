@@ -35,7 +35,7 @@ const props = defineProps<{
   data: LogicFlow.NodeData | LogicFlow.EdgeData;
 }>();
 const form = ref({
-  conditionName: "条件1",
+  conditionName: "",
   useOther: false,
   condition: "",
 });
@@ -49,9 +49,6 @@ watch(
       useOther: useOther || false,
       condition: condition || "",
     };
-    props.lf?.setProperties(newVal.id, {
-      ...form.value,
-    });
   },
   {
     immediate: true,

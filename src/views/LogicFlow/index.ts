@@ -1,4 +1,4 @@
-import { SettingType } from "@/types/logic-flow";
+import { MyLogicFlowPropertiesType } from "@/types/logic-flow";
 import LogicFlow, {
   BaseNodeModel,
   CircleNode,
@@ -10,7 +10,7 @@ import LogicFlow, {
   h,
 } from "@logicflow/core";
 import { v4 as uuidv4 } from "uuid";
-import { Ref, ShallowRef } from "vue";
+import type { ShallowRef } from "vue";
 
 /**
  * @description 注册节点
@@ -607,161 +607,33 @@ export function registeNode(lf: ShallowRef<LogicFlow | undefined>) {
 }
 
 /**
- * @description 注册键盘事件
+ * @description 注册键盘快捷键
+ * 复制/粘贴/撤销/返回使用 LogicFlow 内置实现（支持连线复制），
+ * 这里仅补充 Delete 键删除，是否允许删除由 LogicFlow guards 统一控制。
  * @export
  * @param {(ShallowRef<LogicFlow | undefined>)} lf
- * @param {(Ref<LogicFlow.NodeData | LogicFlow.EdgeData | undefined>)} nodeData
  * @return {*}
  */
-export function registerKeyboard(
-  lf: ShallowRef<LogicFlow | undefined>,
-  nodeData: Ref<LogicFlow.NodeData | LogicFlow.EdgeData | undefined>,
-  settingType: Ref<SettingType>,
-) {
-  console.log(1);
-  let copyNodes = undefined as LogicFlow.NodeData[] | undefined;
-  let TRANSLATION_DISTANCE = 40;
-  let CHILDREN_TRANSLATION_DISTANCE = 40;
-  const cv = [
+export function registerKeyboard(lf: ShallowRef<LogicFlow | undefined>) {
+  return [
     {
-      keys: ["ctrl + c", "cmd + c"],
+      keys: ["delete"],
       callback: () => {
-        copyNodes = lf.value?.getSelectElements().nodes;
-      },
-    },
-    {
-      keys: ["ctrl + v", "cmd + v"],
-      callback: () => {
-        // 开始、结束、启动节点不能复制
-        const startOrEndNode = copyNodes?.find(
-          (node) =>
-            node.type === "start" ||
-            node.type === "end" ||
-            node.type === "launch",
+        const elements = lf.value?.getSelectElements(true);
+        if (!elements) return true;
+        if (!elements.nodes.length && !elements.edges.length) return true;
+        lf.value?.clearSelectElements();
+        elements.edges.forEach(
+          (edge) => edge.id && lf.value?.deleteEdge(edge.id),
         );
-        if (startOrEndNode) {
-          return true;
-        }
-        if (copyNodes) {
-          lf.value?.clearSelectElements();
-          copyNodes.forEach(function (node) {
-            node.x += TRANSLATION_DISTANCE;
-            node.y += TRANSLATION_DISTANCE;
-            node.text!.x += TRANSLATION_DISTANCE;
-            node.text!.y += TRANSLATION_DISTANCE;
-            return node;
-          });
-          let addElements = lf.value?.addElements(
-            { nodes: copyNodes, edges: [] },
-            CHILDREN_TRANSLATION_DISTANCE,
-          );
-          if (!addElements) return true;
-          // 选中复制的节点
-          addElements.nodes.forEach(function (node) {
-            nodeData.value = node.getData();
-            return lf.value?.selectElementById(node.id, true);
-          });
-          CHILDREN_TRANSLATION_DISTANCE =
-            CHILDREN_TRANSLATION_DISTANCE + TRANSLATION_DISTANCE;
-        }
+        elements.nodes.forEach(
+          (node) => node.id && lf.value?.deleteNode(node.id),
+        );
         return false;
       },
     },
-    {
-      keys: ["backspace", "delete"],
-      callback: () => {
-        const elements = lf.value?.getSelectElements(true);
-        if (elements) {
-          lf.value?.clearSelectElements();
-          elements.edges.forEach(function (edge) {
-            edge.id && lf.value?.deleteEdge(edge.id);
-            return (settingType.value = "all");
-          });
-          elements.nodes.forEach(function (node) {
-            // 开始、结束、启动节点不能删除
-            if (
-              node.type === "start" ||
-              node.type === "end" ||
-              node.type === "launch"
-            ) {
-              return true;
-            }
-            node.id && lf.value?.deleteNode(node.id);
-            return (settingType.value = "all");
-          });
-
-          return false;
-        }
-      },
-    },
   ];
-  return cv;
 }
-/**
- * @description 注册单独删除某条边
- * @export
- * @param {(ShallowRef<LogicFlow | undefined>)} lf
- * @param {Ref<SettingType>} settingType
- */
-export function addListenerdeleteEdge(
-  lf: ShallowRef<LogicFlow | undefined>,
-  settingType: Ref<SettingType>,
-) {
-  document.addEventListener("keydown", (e) =>
-    handleKeyDown(e, lf, settingType),
-  );
-}
-/**
- * @description 取消监听单独删除某条边
- * @export
- * @param {(ShallowRef<LogicFlow | undefined>)} lf
- * @param {Ref<SettingType>} settingType
- */
-export function removeListenerdeleteEdge(
-  lf: ShallowRef<LogicFlow | undefined>,
-  settingType: Ref<SettingType>,
-) {
-  document.removeEventListener("keydown", (e) =>
-    handleKeyDown(e, lf, settingType),
-  );
-}
-
-// 使用原生键盘事件监听，确保能捕获所有按键
-const handleKeyDown = (
-  e: KeyboardEvent,
-  lf: ShallowRef<LogicFlow | undefined>,
-  settingType: Ref<SettingType>,
-) => {
-  if (e.key === "Backspace" || e.key === "Delete") {
-    console.log("当前选中的元素:", lf.value?.getSelectElements());
-
-    const elements = lf.value?.getSelectElements();
-    if (elements && (elements.edges.length > 0 || elements.nodes.length > 0)) {
-      e.preventDefault();
-      e.stopPropagation();
-
-      elements.edges.forEach((edge) => {
-        console.log("删除边:", edge.id);
-        edge.id && lf.value?.deleteEdge(edge.id);
-      });
-
-      elements.nodes.forEach((node) => {
-        if (
-          node.type === "start" ||
-          node.type === "end" ||
-          node.type === "launch"
-        ) {
-          return;
-        }
-        console.log("删除节点:", node.id);
-        node.id && lf.value?.deleteNode(node.id);
-      });
-
-      settingType.value = "all";
-      lf.value?.clearSelectElements();
-    }
-  }
-};
 
 /**
  * @description 流程类型
@@ -846,15 +718,137 @@ export const auditMoreAction = [
 ];
 
 /**
- * @description 必填项
+ * @description 校验流程图数据（结构、连线、节点配置），返回全部问题
+ * @export
+ * @param {LogicFlow.GraphData} graphData
+ * @return {string[]}
  */
-export const requiredConfig = {
-  initiator: "发起者必填",
-  reviewerSource: "审核者来源必填",
-  reviewer: "审核者必填",
-  auditMethod: "多人审核方式必填",
-  baseAction: "基本操作必填",
-  backAction: "退回操作必填",
-  readerSource: "传阅者来源必填",
-  reader: "传阅者必填",
-} as any;
+export function validateGraph(graphData: LogicFlow.GraphData): string[] {
+  const errors = new Set<string>();
+  const nodes = graphData.nodes || [];
+  const edges = graphData.edges || [];
+  const nodeMap = new Map(nodes.map((node) => [node.id, node]));
+  const outgoing = new Map<string, LogicFlow.EdgeData[]>();
+  const incoming = new Map<string, LogicFlow.EdgeData[]>();
+  const useOtherCount = new Map<string, number>();
+
+  const nodeName = (node?: LogicFlow.NodeData) => {
+    const label = node?.text?.value?.trim();
+    return label || node?.id || "未知节点";
+  };
+
+  const countByType = (type: string) =>
+    nodes.filter((node) => node.type === type).length;
+  if (countByType("start") !== 1) errors.add("必须有且仅有一个开始节点");
+  if (countByType("launch") !== 1) errors.add("必须有且仅有一个发起节点");
+  if (countByType("end") < 1) errors.add("至少需要一个结束节点");
+
+  edges.forEach((edge) => {
+    const source = nodeMap.get(edge.sourceNodeId);
+    const target = nodeMap.get(edge.targetNodeId);
+    if (!source || !target) {
+      errors.add("存在指向不存在节点的连线，请检查连线关系");
+      return;
+    }
+    if (target.type === "start") errors.add("开始节点不能作为连线终点");
+    if (source.type === "end") errors.add("结束节点不能作为连线起点");
+
+    outgoing.set(source.id, [...(outgoing.get(source.id) || []), edge]);
+    incoming.set(target.id, [...(incoming.get(target.id) || []), edge]);
+
+    const props = (edge.properties || {}) as MyLogicFlowPropertiesType;
+    const condition = (props.condition || "").trim();
+    const conditionName = (props.conditionName || "").trim();
+    const edgeLabel = `${nodeName(source)} → ${nodeName(target)}`;
+    if (condition && !conditionName) {
+      errors.add(`${edgeLabel}：填写了条件表达式但未填写条件名称`);
+    }
+    if (!condition && conditionName) {
+      errors.add(`${edgeLabel}：填写了条件名称但未填写条件表达式`);
+    }
+    if (props.useOther) {
+      useOtherCount.set(source.id, (useOtherCount.get(source.id) || 0) + 1);
+    }
+  });
+
+  nodes.forEach((node) => {
+    const out = outgoing.get(node.id) || [];
+    const inc = incoming.get(node.id) || [];
+    if (node.type === "start") {
+      if (inc.length) errors.add(`${nodeName(node)}节点不能有输入连线`);
+      if (out.length !== 1)
+        errors.add(`${nodeName(node)}节点必须且只能连出一条线`);
+    } else if (node.type === "end") {
+      if (!inc.length) errors.add(`${nodeName(node)}节点缺少输入连线`);
+      if (out.length) errors.add(`${nodeName(node)}节点不能有输出连线`);
+    } else {
+      if (!inc.length) errors.add(`${nodeName(node)}节点缺少输入连线`);
+      if (!out.length) errors.add(`${nodeName(node)}节点缺少输出连线`);
+    }
+  });
+
+  const startNode = nodes.find((node) => node.type === "start");
+  if (startNode) {
+    const visited = new Set<string>();
+    const queue = [startNode.id];
+    while (queue.length) {
+      const id = queue.shift()!;
+      if (visited.has(id)) continue;
+      visited.add(id);
+      (outgoing.get(id) || []).forEach((edge) => queue.push(edge.targetNodeId));
+    }
+    nodes.forEach((node) => {
+      if (!visited.has(node.id)) {
+        errors.add(`${nodeName(node)}节点从开始节点不可达`);
+      }
+    });
+  }
+
+  nodes.forEach((node) => {
+    const props = (node.properties || {}) as MyLogicFlowPropertiesType;
+    const name = nodeName(node);
+    if (
+      ["launch", "approver", "link", "review"].includes(node.type) &&
+      !(node.text?.value || "").trim()
+    ) {
+      errors.add(`${name}：节点名称不能为空`);
+    }
+    switch (node.type) {
+      case "launch":
+        if (!(props.initiator || []).length) {
+          errors.add(`${name}：发起者必填`);
+        }
+        break;
+      case "approver": {
+        const reviewerSource = props.reviewerSource || "2";
+        if (reviewerSource === "2" && !(props.reviewer || []).length) {
+          errors.add(`${name}：审核者必填`);
+        }
+        if (!(props.baseAction ?? ["agree", "reject", "back"]).length) {
+          errors.add(`${name}：基本操作必填`);
+        }
+        if (!(props.backAction ?? "1")) {
+          errors.add(`${name}：退回操作必填`);
+        }
+        break;
+      }
+      case "review": {
+        const readerSource = props.readerSource || "2";
+        if (readerSource === "2" && !(props.reader || []).length) {
+          errors.add(`${name}：传阅者必填`);
+        }
+        break;
+      }
+      default:
+        break;
+    }
+  });
+
+  useOtherCount.forEach((count, sourceId) => {
+    if (count > 1) {
+      errors.add(`${nodeName(nodeMap.get(sourceId))}节点存在多个“其他条件”分支`);
+    }
+  });
+
+  return Array.from(errors);
+}

@@ -135,9 +135,6 @@ watch(
       backAction: backAction || "1",
       moreAction: moreAction || ["back"],
     };
-    props.lf?.setProperties(newVal.id, {
-      ...form.value,
-    });
   },
   {
     immediate: true,
@@ -181,13 +178,19 @@ const validateNodeName = (e: FocusEvent) => {
  * @description 审核者来源
  */
 const changeReviewerSource = (value: string | number | boolean | undefined) => {
-  props.lf?.setProperties(props.data.id, {
-    reviewerSource: value,
-  });
   if (value === "1") {
     form.value.reviewer = [];
     form.value.reviewerString = "";
     choosePersonRef.value?.clear();
+    props.lf?.setProperties(props.data.id, {
+      reviewerSource: value,
+      reviewer: [],
+      reviewerString: "",
+    });
+  } else {
+    props.lf?.setProperties(props.data.id, {
+      reviewerSource: value,
+    });
   }
 };
 /**

@@ -1,6 +1,11 @@
 <template>
   <div class="setting">
-    <component :is="component" :lf="props.lf" :data="props.data"></component>
+    <component
+      :is="component"
+      :lf="props.lf"
+      :data="props.data"
+      :flow="props.type === 'all' ? props.flow : undefined"
+    ></component>
   </div>
 </template>
 
@@ -8,7 +13,7 @@
 export default { name: "Setting" };
 </script>
 <script lang="ts" setup>
-import { SettingType } from "@/types/logic-flow";
+import { FlowConfig, SettingType } from "@/types/logic-flow";
 import LogicFlow from "@logicflow/core";
 import { computed } from "vue";
 import FlowSetting from "./setting/flow-setting.vue";
@@ -20,8 +25,9 @@ import ReviewSetting from "./setting/review-setting.vue";
 
 const props = defineProps<{
   lf?: LogicFlow;
-  data: LogicFlow.NodeData | LogicFlow.EdgeData;
+  data?: LogicFlow.NodeData | LogicFlow.EdgeData;
   type: SettingType;
+  flow: FlowConfig;
 }>();
 /**
  * @description 标题

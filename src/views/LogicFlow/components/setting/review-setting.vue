@@ -62,9 +62,6 @@ watch(
       readerString: readerString || "",
       readerSource: readerSource || "2",
     };
-    props.lf?.setProperties(newVal.id, {
-      ...form.value,
-    });
   },
   {
     immediate: true,
@@ -108,13 +105,19 @@ const validateNodeName = (e: FocusEvent) => {
  * @description 传阅者来源
  */
 const changeReaderSource = (value: string | number | boolean | undefined) => {
-  props.lf?.setProperties(props.data.id, {
-    reviewerSource: value,
-  });
   if (value === "1") {
     form.value.reader = [];
     form.value.readerString = "";
     choosePersonRef.value?.clear();
+    props.lf?.setProperties(props.data.id, {
+      readerSource: value,
+      reader: [],
+      readerString: "",
+    });
+  } else {
+    props.lf?.setProperties(props.data.id, {
+      readerSource: value,
+    });
   }
 };
 </script>

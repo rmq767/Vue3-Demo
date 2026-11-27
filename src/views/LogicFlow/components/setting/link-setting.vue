@@ -33,9 +33,6 @@ watch(
     form.value = {
       nodeName: newVal.text?.value!,
     };
-    props.lf?.setProperties(newVal.id, {
-      ...form.value,
-    });
   },
   {
     immediate: true,

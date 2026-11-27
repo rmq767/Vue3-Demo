@@ -68,9 +68,6 @@ watch(
       initiatorString: initiatorString || "",
       startMoreAction: startMoreAction || ["back"],
     };
-    props.lf?.setProperties(newVal.id, {
-      ...form.value,
-    });
   },
   {
     immediate: true,

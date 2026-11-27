@@ -14,6 +14,14 @@ export type nodeProperty = {
 /**
  * @description 设置类型
  */
+export interface FlowConfig {
+  processName: string;
+  businessName: string;
+  action: string[];
+  processRun: "on" | "off";
+  remark: string;
+}
+
 export type SettingType =
   | "all" //流程
   | "launch" //发起流程

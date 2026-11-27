@@ -39,20 +39,17 @@ export default { name: "FlowSetting" };
 </script>
 <script lang="ts" setup>
 import LogicFlow from "@logicflow/core";
-import { ref } from "vue";
+import { FlowConfig } from "@/types/logic-flow";
 import { flowAction } from "../../index";
 
 const props = defineProps<{
   lf?: LogicFlow;
-  data: LogicFlow.NodeData | LogicFlow.EdgeData;
+  data?: LogicFlow.NodeData | LogicFlow.EdgeData;
+  flow: FlowConfig;
 }>();
-const form = ref({
-  processName: "流程1",
-  businessName: "业务1",
-  action: ["add"],
-  processRun: "on",
-  remark: "",
-});
+
+// 直接使用父级传入的响应式流程配置，切换面板时不丢失编辑内容
+const form = props.flow;
 </script>
 
 <style lang="scss" scoped>
