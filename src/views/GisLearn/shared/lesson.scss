@@ -1,0 +1,227 @@
+/**
+ * GisLearn 课程模板的公共样式
+ * 每个课程页面通过 <style lang="scss" src="./shared/lesson.scss"> 引入。
+ */
+.lesson-page {
+  position: relative;
+  height: 100vh;
+  overflow: hidden;
+  background: radial-gradient(120% 90% at 50% 0%, #fbfdfe 0%, #e9f1f4 45%, #d8e4e9 100%);
+  font-family: "PingFang SC", "Microsoft YaHei", "Noto Sans SC", sans-serif;
+  color: #17262e;
+}
+
+.lesson-stage {
+  position: absolute;
+  inset: 0;
+
+  canvas {
+    display: block;
+  }
+}
+
+.lesson-card {
+  position: absolute;
+  top: 16px;
+  right: 16px;
+  width: 292px;
+  padding: 14px;
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.94);
+  border: 1px solid #dfe8ec;
+  box-shadow: 0 10px 28px rgba(23, 38, 46, 0.1);
+  backdrop-filter: blur(8px);
+}
+
+.lesson-side {
+  position: absolute;
+  top: 16px;
+  right: 16px;
+  bottom: 16px;
+  width: 396px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 14px;
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.95);
+  border: 1px solid #dfe8ec;
+  box-shadow: 0 10px 28px rgba(23, 38, 46, 0.1);
+  backdrop-filter: blur(8px);
+  overflow-y: auto;
+}
+
+.lesson-card-head {
+  padding-bottom: 10px;
+  margin-bottom: 10px;
+  border-bottom: 1px solid #edf2f5;
+
+  h1 {
+    margin: 0;
+    font-size: 15px;
+    font-weight: 600;
+    letter-spacing: 0.02em;
+  }
+
+  span {
+    display: block;
+    margin-top: 3px;
+    font-size: 10px;
+    color: #7d909b;
+  }
+}
+
+.lesson-field {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  padding: 4px 0;
+  font-size: 11px;
+
+  span {
+    color: #8a9ca7;
+  }
+
+  strong {
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
+  }
+}
+
+.lesson-tasks {
+  margin: 10px 0 0;
+  padding: 10px 0 0 16px;
+  border-top: 1px dashed #e3ebef;
+  font-size: 10px;
+  line-height: 1.9;
+  color: #7d909b;
+}
+
+.lesson-tip {
+  position: absolute;
+  left: 50%;
+  bottom: 16px;
+  transform: translateX(-50%);
+  padding: 5px 12px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.8);
+  border: 1px solid rgba(223, 232, 236, 0.9);
+  font-size: 10px;
+  color: #6b7f8a;
+  white-space: nowrap;
+  pointer-events: none;
+}
+
+.lesson-toggle {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  margin-top: 8px;
+  padding: 7px 9px;
+  border-radius: 6px;
+  background: #f5f9fa;
+  font-size: 11px;
+  color: #4e606b;
+  cursor: pointer;
+
+  input {
+    accent-color: #0b6e99;
+  }
+}
+
+.lesson-btn {
+  border: 1px solid #d7e2e8;
+  background: #ffffff;
+  border-radius: 6px;
+  padding: 6px 10px;
+  font-size: 11px;
+  color: #4e606b;
+  cursor: pointer;
+  transition: all 0.16s ease;
+
+  &:hover {
+    border-color: #9fc0d0;
+    color: #0b6e99;
+  }
+
+  &.is-active {
+    background: #0b6e99;
+    border-color: #0b6e99;
+    color: #ffffff;
+  }
+}
+
+.lesson-range {
+  width: 100%;
+  margin: 8px 0 2px;
+  accent-color: #0b6e99;
+}
+
+.lesson-metrics {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 8px;
+
+  div {
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+    padding: 8px 9px;
+    border-radius: 7px;
+    border: 1px solid #e6eef2;
+    background: #f8fbfc;
+  }
+
+  span {
+    font-size: 9px;
+    color: #8a9ca7;
+  }
+
+  strong {
+    font-size: 16px;
+    font-weight: 600;
+    line-height: 1.1;
+    font-variant-numeric: tabular-nums;
+
+    small {
+      font-size: 9px;
+      font-weight: 400;
+      color: #8a9ca7;
+      margin-left: 2px;
+    }
+  }
+}
+
+.lesson-chart {
+  width: 100%;
+  height: 250px;
+}
+
+.lesson-survey {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 2px 8px;
+  font-size: 9px;
+  color: #5c707c;
+  font-variant-numeric: tabular-nums;
+}
+
+/* CSS2D 标注由场景动态创建，样式必须放在 scoped 之外 */
+.lesson-label {
+  padding: 3px 7px;
+  border-radius: 4px;
+  background: rgba(255, 255, 255, 0.92);
+  border: 1px solid rgba(23, 38, 46, 0.12);
+  box-shadow: 0 4px 10px rgba(23, 38, 46, 0.08);
+  font-size: 11px;
+  font-weight: 600;
+  color: #17262e;
+  white-space: nowrap;
+  transition: border-color 0.16s ease, box-shadow 0.16s ease, opacity 0.16s ease;
+
+  &.is-active {
+    border-color: #e0532f;
+    color: #c2410c;
+    box-shadow: 0 6px 16px rgba(224, 83, 47, 0.22);
+  }
+}
