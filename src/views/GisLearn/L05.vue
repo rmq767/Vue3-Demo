@@ -1,15 +1,11 @@
 /**
- * L05 · 剖切与封口（脚手架）
+ * L05 · 剖切与封口
  *
  * 学习目标：理解 clippingPlanes 与"重建几何"的差异
- * 已给出：5 层块体、剖切位置滑杆、重置、局部裁剪开关
- * 待完成：
- *   1. applyClipping()：给所有层材质加裁剪面，观察"空壳"现象
- *   2. rebuildCapped()：按剖切位置重建几何，得到真正封口的剖面
- *   3. 拖动滑杆时按当前模式重新应用
+ * 已实现：5 层块体、剖切滑杆、材质裁剪、几何重建封口、模式切换与重置
  *
- * 结论预告：
- *   - 裁剪是"把镜头前的东西剪掉"，剖面处没有盖面，会看到几何内侧。
+ * 结论：
+ *   - 裁剪是"把镜头前的东西剪掉"，剖面处没有盖面，会看到几何内侧/背面。
  *   - 真正的地质剖面要把几何截断并补上侧壁（本次用 BoxGeometry 演示原理）。
  *
  * 验收：两种方式能随时切换；重建模式下剖面是实心色带，没有透空。
@@ -37,7 +33,14 @@
         <strong>{{ triangles }}</strong>
       </div>
 
-      <input v-model.number="sectionZ" class="lesson-range" type="range" min="-800" max="800" step="20" />
+      <input
+        v-model.number="sectionZ"
+        class="lesson-range"
+        type="range"
+        min="-800"
+        max="800"
+        step="20"
+      />
 
       <div style="display: flex; gap: 6px; margin-top: 8px; flex-wrap: wrap">
         <button class="lesson-btn" @click="applyClipping">裁剪（空壳）</button>
@@ -99,6 +102,8 @@ let rafId = 0;
 
 let blocksGroup: THREE.Group | null = null;
 const materials: THREE.MeshStandardMaterial[] = [];
+/** 复用同一个裁剪面数组，避免滑杆每动一步都触发材质重编译 */
+let clipPlanes: THREE.Plane[] | null = null;
 
 function createBlocks(): void {
   if (!scene) return;
@@ -106,6 +111,9 @@ function createBlocks(): void {
     blocksGroup.traverse((node) => {
       const mesh = node as THREE.Mesh;
       mesh.geometry?.dispose();
+      const material = mesh.material;
+      if (Array.isArray(material)) material.forEach((item) => item.dispose());
+      else material?.dispose();
     });
     scene.remove(blocksGroup);
   }
@@ -121,7 +129,10 @@ function createBlocks(): void {
       side: THREE.DoubleSide,
     });
     materials.push(material);
-    const mesh = new THREE.Mesh(new THREE.BoxGeometry(WIDTH, HEIGHT, DEPTH), material);
+    const mesh = new THREE.Mesh(
+      new THREE.BoxGeometry(WIDTH, HEIGHT, DEPTH),
+      material,
+    );
     mesh.position.set(0, -index * HEIGHT - HEIGHT / 2, 0);
     blocksGroup?.add(mesh);
   });
@@ -129,34 +140,66 @@ function createBlocks(): void {
   scene.add(blocksGroup);
 }
 
-/** TODO 1：材质级裁剪（提示：renderer.localClippingEnabled 已打开） */
+/** 材质级裁剪：复用同一个平面，只在裁剪面数量变化时重编译 */
 function applyClipping(): void {
+  const wasRebuild = mode.value === "rebuild";
   mode.value = "clip";
-  // 提示：new THREE.Plane(new THREE.Vector3(0, 0, -1), sectionZ.value)
-  // 提示：materials.forEach(m => { m.clippingPlanes = [plane]; m.needsUpdate = true })
-  // 观察：剖面处没有盖面，能看到几何内侧/背面
+
+  // 从重建模式切回来时，先恢复全深几何，否则裁剪会叠加在已截断的块体上
+  if (wasRebuild) createBlocks();
+
+  if (!clipPlanes) {
+    clipPlanes = [new THREE.Plane(new THREE.Vector3(0, 0, -1), sectionZ.value)];
+  } else {
+    // 只改 constant，不改变平面数量，不需要重新编译 shader
+    clipPlanes[0].constant = sectionZ.value;
+  }
+
+  materials.forEach((material) => {
+    // 从「没有裁剪面」变成「有 1 个裁剪面」才需要重编译
+    if (material.clippingPlanes !== clipPlanes) {
+      material.clippingPlanes = clipPlanes;
+      material.needsUpdate = true;
+    }
+  });
 }
 
-/** TODO 2：按剖切位置重建块体，让剖面封口 */
+/** 按剖切位置重建块体，让剖面封口 */
 function rebuildCapped(): void {
   mode.value = "rebuild";
-  // 提示：把每层 BoxGeometry 的深度改为 (sectionZ - (-DEPTH/2))
-  // 提示：同时调整 mesh.position.z，让后端面保持不动
-  // 提示：旧的 geometry 要 dispose
+  if (!blocksGroup) return;
+
+  // 重建时不再需要裁剪面，否则补出的盖面会被同一平面裁掉。
+  // 已经是 null 就跳过，避免滑杆每一步都触发 shader 重编译。
+  materials.forEach((material) => {
+    if (material.clippingPlanes) {
+      material.clippingPlanes = null;
+      material.needsUpdate = true;
+    }
+  });
+
+  // 保留 z <= sectionZ 的部分，后端面固定在 -DEPTH/2
+  const depth = Math.max(sectionZ.value - -DEPTH / 2, 1);
+  blocksGroup.children.forEach((child) => {
+    const mesh = child as THREE.Mesh;
+    const oldGeometry = mesh.geometry;
+    mesh.geometry = new THREE.BoxGeometry(WIDTH, HEIGHT, depth);
+    oldGeometry.dispose();
+    // 中心 = 后端面 + 深度的一半
+    mesh.position.z = -DEPTH / 2 + depth / 2;
+  });
 }
 
 function resetBlocks(): void {
   mode.value = "none";
-  materials.forEach((material) => {
-    material.clippingPlanes = null;
-    material.needsUpdate = true;
-  });
+  sectionZ.value = 0;
+  // createBlocks 会释放旧几何/材质，并创建不带裁剪面的全新块体
   createBlocks();
 }
 
 watch(sectionZ, () => {
-  // TODO 3：按当前 mode 重新应用
-  // 提示：mode === "clip" 时更新裁剪面；mode === "rebuild" 时重新生成几何
+  if (mode.value === "clip") applyClipping();
+  else if (mode.value === "rebuild") rebuildCapped();
 });
 
 function animate(): void {
@@ -170,6 +213,8 @@ function animate(): void {
 function dispose(): void {
   cancelAnimationFrame(rafId);
   observer?.disconnect();
+  observer = null;
+
   controls?.dispose();
   blocksGroup?.traverse((node) => {
     const mesh = node as THREE.Mesh;
@@ -178,6 +223,10 @@ function dispose(): void {
     if (Array.isArray(material)) material.forEach((item) => item.dispose());
     else material?.dispose();
   });
+  blocksGroup = null;
+  materials.length = 0;
+  clipPlanes = null;
+
   renderer?.dispose();
   renderer?.domElement.remove();
   renderer = null;
@@ -240,3 +289,4 @@ onBeforeUnmount(dispose);
 </script>
 
 <style lang="scss" src="./shared/lesson.scss"></style>
+

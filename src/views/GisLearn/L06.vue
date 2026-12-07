@@ -1,15 +1,11 @@
 /**
- * L06 · 标注、相机与交互（脚手架）
+ * L06 · 标注、相机与交互
  *
  * 学习目标：把"能看"变成"好用"
- * 已给出：6 个井位、CSS2D 标注、单击选中与高亮、HUD
- * 待完成：
- *   1. 悬停：pointermove 时高亮井位并切换光标
- *   2. 双击聚焦：逐帧缓动飞行（不要 setTimeout）
- *   3. 标注降噪：相机拉远时隐藏次要标注，避免糊成一团
- *   4. Esc 取消选中；卸载时移除监听
+ * 已实现：6 个井位、CSS2D 标注、悬停高亮、双击缓动飞行、
+ *         标注降噪、Esc 取消选中、完整资源清理
  *
- * 验收：悬停有反馈；双击平滑飞行且拖拽不打断；拉远后标注不重叠；Esc 生效。
+ * 验收：悬停有反馈；双击平滑飞行且拖拽可打断；拉远后标注不重叠；Esc 生效。
  */
 <template>
   <div class="lesson-page">
@@ -46,7 +42,9 @@
       </ul>
     </aside>
 
-    <div class="lesson-tip">单击选中 · 双击聚焦 · Esc 取消 · 拖拽旋转 · 滚轮缩放</div>
+    <div class="lesson-tip">
+      单击选中 · 双击聚焦 · Esc 取消 · 拖拽旋转 · 滚轮缩放
+    </div>
   </div>
 </template>
 
@@ -54,7 +52,10 @@
 import { computed, onBeforeUnmount, onMounted, ref } from "vue";
 import * as THREE from "three";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
-import { CSS2DObject, CSS2DRenderer } from "three/examples/jsm/renderers/CSS2DRenderer.js";
+import {
+  CSS2DObject,
+  CSS2DRenderer,
+} from "three/examples/jsm/renderers/CSS2DRenderer.js";
 
 interface WellPoint {
   id: string;
@@ -64,12 +65,42 @@ interface WellPoint {
 }
 
 const WELLS: WellPoint[] = [
-  { id: "W-01", name: "CX-1", position: new THREE.Vector3(-160, 0, -60), depth: 3120 },
-  { id: "W-02", name: "CX-2", position: new THREE.Vector3(-40, 0, 90), depth: 3480 },
-  { id: "W-03", name: "CX-3", position: new THREE.Vector3(80, 0, -110), depth: 3860 },
-  { id: "W-04", name: "CX-4", position: new THREE.Vector3(170, 0, 40), depth: 3320 },
-  { id: "W-05", name: "CX-5", position: new THREE.Vector3(-90, 0, 160), depth: 2980 },
-  { id: "W-06", name: "CX-6", position: new THREE.Vector3(10, 0, 220), depth: 3560 },
+  {
+    id: "W-01",
+    name: "CX-1",
+    position: new THREE.Vector3(-160, 0, -60),
+    depth: 3120,
+  },
+  {
+    id: "W-02",
+    name: "CX-2",
+    position: new THREE.Vector3(-40, 0, 90),
+    depth: 3480,
+  },
+  {
+    id: "W-03",
+    name: "CX-3",
+    position: new THREE.Vector3(80, 0, -110),
+    depth: 3860,
+  },
+  {
+    id: "W-04",
+    name: "CX-4",
+    position: new THREE.Vector3(170, 0, 40),
+    depth: 3320,
+  },
+  {
+    id: "W-05",
+    name: "CX-5",
+    position: new THREE.Vector3(-90, 0, 160),
+    depth: 2980,
+  },
+  {
+    id: "W-06",
+    name: "CX-6",
+    position: new THREE.Vector3(10, 0, 220),
+    depth: 3560,
+  },
 ];
 
 const hostRef = ref<HTMLDivElement>();
@@ -97,6 +128,11 @@ const pickTargets: THREE.Mesh[] = [];
 const wellMeshes = new Map<string, THREE.Mesh>();
 const wellLabels = new Map<string, CSS2DObject>();
 const baseColors = new Map<string, THREE.Color>();
+const raycaster = new THREE.Raycaster();
+
+const ACTIVE_COLOR = new THREE.Color("#E0532F");
+const BLACK = new THREE.Color("#000000");
+const BASE_COLOR = new THREE.Color("#8FA6B2");
 
 let downX = 0;
 let downY = 0;
@@ -110,7 +146,10 @@ function createWell(well: WellPoint): THREE.Mesh {
     roughness: 0.5,
     metalness: 0.12,
   });
-  const mesh = new THREE.Mesh(new THREE.CylinderGeometry(8, 8, 60, 18), material);
+  const mesh = new THREE.Mesh(
+    new THREE.CylinderGeometry(8, 8, 60, 18),
+    material,
+  );
   mesh.position.set(well.position.x, 30, well.position.z);
   mesh.userData.wellId = well.id;
   return mesh;
@@ -121,7 +160,7 @@ function createLabel(well: WellPoint): CSS2DObject {
   element.className = "lesson-label";
   element.textContent = `${well.name} · ${well.depth} m`;
   const label = new CSS2DObject(element);
-  label.position.set(well.position.x, 100, well.position.z);
+  label.position.set(well.position.x, 70, well.position.z);
   label.center.set(0.5, 1);
   return label;
 }
@@ -130,10 +169,10 @@ function selectWell(id: string | null): void {
   selectedId.value = id;
   wellMeshes.forEach((mesh, wellId) => {
     const material = mesh.material as THREE.MeshStandardMaterial;
-    const base = baseColors.get(wellId) ?? new THREE.Color("#8FA6B2");
+    const base = baseColors.get(wellId) ?? BASE_COLOR;
     const active = wellId === id;
-    material.color.copy(active ? new THREE.Color("#E0532F") : base);
-    material.emissive.set(active ? "#E0532F" : "#000000");
+    material.color.copy(active ? ACTIVE_COLOR : base);
+    material.emissive.copy(active ? ACTIVE_COLOR : BLACK);
     material.emissiveIntensity = active ? 0.35 : 0;
   });
   wellLabels.forEach((label, wellId) => {
@@ -141,66 +180,160 @@ function selectWell(id: string | null): void {
   });
 }
 
-function hitTest(event: PointerEvent): string | null {
+function hitTest(event: { clientX: number; clientY: number }): string | null {
   if (!renderer || !camera) return null;
   const rect = renderer.domElement.getBoundingClientRect();
+  if (!rect.width || !rect.height) return null;
+
   const ndc = new THREE.Vector2(
     ((event.clientX - rect.left) / rect.width) * 2 - 1,
     -((event.clientY - rect.top) / rect.height) * 2 + 1,
   );
-  const raycaster = new THREE.Raycaster();
   raycaster.setFromCamera(ndc, camera);
   const hit = raycaster.intersectObjects(pickTargets, false)[0];
   return hit ? (hit.object.userData.wellId as string) : null;
 }
 
 function onPointerDown(event: PointerEvent): void {
+  if (event.button !== 0) return;
+  // 用户一按下就接管相机，避免飞行与 OrbitControls 同时修改相机
+  flight = null;
   downX = event.clientX;
   downY = event.clientY;
   downAt = performance.now();
 }
 
 function onPointerUp(event: PointerEvent): void {
+  if (event.button !== 0) return;
   if (Math.hypot(event.clientX - downX, event.clientY - downY) > 6) return;
   if (performance.now() - downAt > 600) return;
   selectWell(hitTest(event));
 }
 
+function setHover(id: string | null): void {
+  if (id === hoveredId.value) return;
+
+  // 复原上一个悬停对象，但不要覆盖选中态
+  const prevId = hoveredId.value;
+  if (prevId && prevId !== selectedId.value) {
+    const prev = wellMeshes.get(prevId);
+    const material = prev?.material as THREE.MeshStandardMaterial | undefined;
+    if (material) {
+      material.emissive.copy(BLACK);
+      material.emissiveIntensity = 0;
+    }
+  }
+
+  hoveredId.value = id;
+  renderer!.domElement.style.cursor = id ? "pointer" : "default";
+
+  if (id && id !== selectedId.value) {
+    const mesh = wellMeshes.get(id);
+    const material = mesh?.material as THREE.MeshStandardMaterial | undefined;
+    if (material) {
+      material.emissive.copy(ACTIVE_COLOR);
+      material.emissiveIntensity = 0.18;
+    }
+  }
+}
+
 function onPointerMove(event: PointerEvent): void {
-  // TODO 1：悬停拾取
-  // 提示：hitTest(event) 拿到 id；设置 hoveredId、canvas.style.cursor
-  // 提示：非选中的悬停井位把 emissive 轻微提亮；移出时复原
-  void event;
+  setHover(hitTest(event));
+}
+
+function onPointerLeave(): void {
+  setHover(null);
 }
 
 function onDoubleClick(event: MouseEvent): void {
-  // TODO 2：拾取后调用 flyTo
-  void event;
+  const id = hitTest(event);
+  if (!id) return;
+
+  selectWell(id);
+  const well = WELLS.find((item) => item.id === id);
+  if (well) flyTo(well);
 }
 
-/** TODO 2：逐帧缓动飞行 */
+interface CameraFlight {
+  fromPos: THREE.Vector3;
+  toPos: THREE.Vector3;
+  fromTarget: THREE.Vector3;
+  toTarget: THREE.Vector3;
+  startedAt: number;
+  duration: number;
+}
+/** 当前的飞行任务；null 表示没有飞行（这个状态机让"飞行"和"用户操作"可以互斥） */
+let flight: CameraFlight | null = null;
+
+/** 逐帧缓动飞行：位置与观察目标一起插值 */
 function flyTo(well: WellPoint): void {
-  // 提示：记录 from / to / fromTarget / toTarget / startedAt
-  // 提示：animate 中 t = (now - startedAt) / duration，easeOutCubic 后 lerp
-  void well;
+  if (!camera || !controls) return;
+
+  // 焦点取井柱中心，而不是地面井口
+  const focus = new THREE.Vector3(well.position.x, 30, well.position.z);
+  const fromPos = camera.position.clone();
+
+  // 水平朝向 = 当前"相机 → 目标"方向在地平面上的投影
+  const flat = camera.position.clone().sub(controls.target);
+  flat.y = 0;
+  if (flat.lengthSq() < 1e-6) flat.set(1, 0, 1); // 退化保护
+  flat.normalize();
+
+  // 球坐标思路：水平分量 = cos(俯角) * 距离，垂直分量 = sin(俯角) * 距离
+  const elevation = THREE.MathUtils.degToRad(38);
+  const distance = 260;
+  const offset = flat
+    .multiplyScalar(Math.cos(elevation) * distance)
+    .setY(Math.sin(elevation) * distance);
+
+  flight = {
+    fromPos,
+    toPos: focus.clone().add(offset),
+    fromTarget: controls.target.clone(),
+    toTarget: focus,
+    startedAt: performance.now(),
+    duration: 760,
+  };
 }
 
 function onKeyDown(event: KeyboardEvent): void {
-  // TODO 4：按 Esc 时 selectWell(null)
-  void event;
+  if (event.key === "Escape") selectWell(null);
 }
 
 function animate(): void {
   rafId = requestAnimationFrame(animate);
   if (!renderer || !scene || !camera) return;
 
+  if (flight) {
+    const raw = Math.min(
+      (performance.now() - flight.startedAt) / flight.duration,
+      1,
+    );
+    const t = 1 - Math.pow(1 - raw, 3);
+    camera.position.lerpVectors(flight.fromPos, flight.toPos, t);
+    controls?.target.lerpVectors(flight.fromTarget, flight.toTarget, t);
+    if (raw >= 1) flight = null;
+  }
+
+  // 阻尼与飞行之后统一更新一次相机
   controls?.update();
 
-  // TODO 2：推进相机飞行
-  // TODO 3：标注降噪
-  // 提示：用 camera.position.distanceTo(label 的世界坐标) 决定 visible / opacity
+  // 标注降噪：拉远时隐藏次要标注，选中/悬停的始终显示
+  let visible = 0;
+  wellLabels.forEach((label, wellId) => {
+    const distance = camera!.position.distanceTo(label.position);
+    const keep =
+      wellId === selectedId.value ||
+      wellId === hoveredId.value ||
+      distance < 1000;
+    // CSS2DRenderer 每帧会根据 label.visible 重写 display，
+    // 所以这里控制 visible，而不是直接改 element.style
+    label.visible = keep;
+    if (keep) visible += 1;
+  });
+  visibleLabels.value = visible;
 
-  cameraDistance.value = camera.position.length();
+  cameraDistance.value = camera.position.distanceTo(controls!.target);
   renderer.render(scene, camera);
   labelRenderer?.render(scene, camera);
 }
@@ -208,16 +341,45 @@ function animate(): void {
 function dispose(): void {
   cancelAnimationFrame(rafId);
   observer?.disconnect();
-  // TODO 4：移除 pointer / key 监听、controls.dispose、几何材质释放
+  observer = null;
+
+  const canvas = renderer?.domElement;
+  canvas?.removeEventListener("pointerdown", onPointerDown);
+  canvas?.removeEventListener("pointerup", onPointerUp);
+  canvas?.removeEventListener("pointermove", onPointerMove);
+  canvas?.removeEventListener("pointerleave", onPointerLeave);
+  canvas?.removeEventListener("dblclick", onDoubleClick);
+  window.removeEventListener("keydown", onKeyDown);
+
+  // geometry / material 不归 GC 管，必须手动释放
+  scene?.traverse((node) => {
+    const mesh = node as THREE.Mesh;
+    mesh.geometry?.dispose();
+    const material = mesh.material;
+    if (Array.isArray(material)) material.forEach((item) => item.dispose());
+    else material?.dispose();
+  });
+
+  // CSS2D 的 DOM 是手工创建的，Three 不会自动移除
+  wellLabels.forEach((label) => label.element.remove());
+  wellLabels.clear();
+  wellMeshes.clear();
+  pickTargets.length = 0;
+  baseColors.clear();
+
   controls?.dispose();
+  controls = null;
+  flight = null;
   renderer?.dispose();
-  renderer?.domElement.remove();
-  labelRenderer?.domElement.remove();
+  canvas?.remove();
+  labelRenderer?.domElement?.remove();
+
   renderer = null;
   scene = null;
   camera = null;
-  controls = null;
   labelRenderer = null;
+  selectedId.value = null;
+  hoveredId.value = null;
 }
 
 onMounted(() => {
@@ -275,6 +437,7 @@ onMounted(() => {
   renderer.domElement.addEventListener("pointerdown", onPointerDown);
   renderer.domElement.addEventListener("pointerup", onPointerUp);
   renderer.domElement.addEventListener("pointermove", onPointerMove);
+  renderer.domElement.addEventListener("pointerleave", onPointerLeave);
   renderer.domElement.addEventListener("dblclick", onDoubleClick);
   window.addEventListener("keydown", onKeyDown);
 
@@ -296,3 +459,4 @@ onBeforeUnmount(dispose);
 </script>
 
 <style lang="scss" src="./shared/lesson.scss"></style>
+
