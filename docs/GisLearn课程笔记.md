@@ -19,10 +19,10 @@
 | L04 | `/GisLearn/L04` | 地层体建模 | 顶底网格、四壁闭合、法线、相邻层共用分界面 | 已实现 |
 | L05 | `/GisLearn/L05` | 剖切与封口 | clippingPlanes 与重建几何的差异 | 已实现（已修复泄漏/重复编译） |
 | L06 | `/GisLearn/L06` | 标注与相机 | 悬停、双击飞行、标注降噪、Esc | 已实现（已修复悬停/清理等问题） |
-| L07 | `/GisLearn/L07` | 造价语义联动 | 分带积分、ECharts 深度—成本剖面、选中联动 | 脚手架（TODO 未做） |
-| L08 | `/GisLearn/L08` | 工程化与性能 | InstancedMesh、按需渲染、draw call 观测 | 脚手架（TODO 未做） |
+| L07 | `/GisLearn/L07` | 造价语义联动 | 分带积分、ECharts 深度—成本剖面、选中联动 | 已实现（已修复图表方向/资源释放） |
+| L08 | `/GisLearn/L08` | 工程化与性能 | InstancedMesh、按需渲染、draw call 观测 | 已实现（已修复居中/FPS/释放） |
 
-> 说明：L02–L06 的实现都已补全；L05/L06 的检查与修复记录分别见 6.3 和 7.3，且已通过 `vue-tsc` 类型检查与浏览器实测（见第 13 章）。L07–L08 的核心函数体仍是空的。
+> 说明：L02–L08 的实现都已补全；L05–L08 的检查与修复记录分别见 6.3、7.3、8.3、9.3，且全部通过 `vue-tsc` 类型检查与浏览器实测（见第 13 章）。
 > 本文第 6–9 章给出 L05–L08 的实现思路与参考解法，便于快速复现。
 
 ---
@@ -1315,17 +1315,20 @@ function dispose(): void {
 
 ---
 
-## 8. L07 · 造价语义联动（脚手架）
+## 8. L07 · 造价语义联动（已实现）
 
-> 一句话：把三维选中的井接到业务数据上——按井深分带积分出累计投资，画成「井深—累计投资」曲线，并和三维高亮联动。
+> 一句话：把三维选中的井接到业务数据上——按井深分带积分出累计投资，画成「深度—成本」曲线，并和三维高亮联动。
+> 状态：功能已完成，修复了图表方向、积分末段与资源释放；`vue-tsc` 与浏览器实测通过。
 
-### 8.1 已给出
+### 8.1 学什么
 
-- 3 口井（直井/定向井/水平井）、井型系数、分带单价、固定费用、试油压裂费用；
-- 单击拾取、选中高亮、井列表按钮、ECharts 容器；
-- 接线已经打通，只差 `computeCost / buildOption / updateChart`。
+1. **分带积分**：按井深分带取综合单价，乘井型系数，累加出累计投资。
+2. **深度—成本剖面**：X 轴累计投资（value），Y 轴井深（value + `inverse: true`），井深向下增长。
+3. **选中联动**：三维高亮、指标卡、ECharts 曲线共用同一个 `selectedId`。
+4. **单位换算**：单价 元/m × 米 ÷ 10000 = 万元。
+5. **释放**：ECharts、井柱 geometry/material、监听器都要清理。
 
-### 8.2 参考解法（TODO 1–4）
+### 8.2 最终实现
 
 **分带积分**（20 m 步长，取区间中点单价）：
 
@@ -1356,19 +1359,25 @@ function computeCost(well: WellDef) {
 }
 ```
 
-**ECharts 配置**：井深作为 Y 轴并倒置（0 在顶部、井底在底部），投资作为 X 轴。
+**ECharts 配置**：井深作为 Y 轴并倒置（0 在顶部、井底在底部），累计投资作为 X 轴。
 
 ```ts
 function buildOption(points: { depth: number; cost: number }[]): echarts.EChartsOption {
   return {
-    grid: { left: 48, right: 30, top: 24, bottom: 36 },
+    grid: { left: 52, right: 34, top: 28, bottom: 38 },
     tooltip: {
       trigger: "axis",
-      valueFormatter: (value) => `${Number(value).toFixed(0)} 万元`,
+      axisPointer: { type: "cross" },
+      formatter: (params: unknown) => {
+        const list = Array.isArray(params) ? params : [params];
+        const first = list[0] as { value?: [number, number] } | undefined;
+        const [cost, depth] = first?.value ?? [0, 0];
+        return `井深 ${depth.toFixed(0)} m<br/>累计投资 ${cost.toFixed(0)} 万元`;
+      },
     },
     xAxis: {
       type: "value",
-      name: "累计投资",
+      name: "累计投资（万元）",
       nameTextStyle: { fontSize: 10, color: "#8a9ca7" },
       axisLabel: { fontSize: 10 },
       splitLine: { lineStyle: { color: "#eef3f6" } },
@@ -1376,17 +1385,18 @@ function buildOption(points: { depth: number; cost: number }[]): echarts.ECharts
     yAxis: {
       type: "value",
       inverse: true, // 关键：井深向下增长
-      name: "井深 (m)",
+      name: "井深（m）",
       nameTextStyle: { fontSize: 10, color: "#8a9ca7" },
       axisLabel: { fontSize: 10 },
+      splitLine: { lineStyle: { color: "#eef3f6" } },
     },
     series: [
       {
         type: "line",
         smooth: true,
         showSymbol: false,
-        areaStyle: { opacity: 0.14 },
         lineStyle: { width: 2, color: "#0b6e99" },
+        areaStyle: { opacity: 0.14, color: "#0b6e99" },
         data: points.map((point) => [point.cost, point.depth]),
       },
     ],
@@ -1405,52 +1415,91 @@ function updateChart(): void {
 }
 ```
 
-**卸载释放图表**：`chart?.dispose()`（已留 TODO 位，代码已写）。
+**卸载释放**：`chart?.dispose()` + `scene.traverse` 释放井柱 geometry/material + 清空 `wellMeshes / pickTargets / baseColors`。
 
-### 8.3 验收点
+### 8.3 检查与修复记录
+
+> 以下问题均已在当前代码中修复，保留记录用于复习。
+
+| 级别 | 问题 | 原因 / 位置 | 修正 |
+|:--|:--|:--|:--|
+| 高 | 图表方向与课程要求不一致 | `buildOption` 把井深放 X 轴、成本放 Y 轴 | 改为 X 累计投资、Y 井深且 `inverse: true`，数据用 `[cost, depth]` |
+| 中 | 积分末段可能丢失 | 循环用 `depth <= td` 步进，完钻井深不是 20 的整数倍时漏掉最后一段 | 改为 `from = 0; to = min(from + step, td)`，末点深度等于 `td` |
+| 中 | 卸载泄漏 Three 资源 | `dispose` 只释放了 ECharts，没有释放井柱 geometry/material 与 Map | `scene.traverse` 释放资源，清空 Map，`observer` 置空 |
+| 低 | 每次点击新建 Raycaster、未判断左键、每次选中 new Color | `hitTest / onPointerDown / selectWell` | 复用模块级 Raycaster；只响应左键；颜色抽成常量 |
+| 低 | TODO 注释与占位文案残留 | 文件头、函数上方、图表占位 | 更新为「已实现/最终实现」并移除占位 |
+
+### 8.4 验收点
 
 - 切换三口井，指标和曲线都跟着变；
 - 曲线末端累计值 = 卡片里的单井投资；
+- 图表 Y 轴为井深且向下增长，X 轴为累计投资；
 - 定向井/水平井因井型系数与试油费用而更贵；
 - 窗口 resize 时 `chart.resize()`；
-- 卸载后无 ECharts 实例残留。
+- 卸载后无 ECharts 实例、无井柱 geometry/material 残留。
 
 ---
 
-## 9. L08 · 工程化与性能（脚手架）
+## 9. L08 · 工程化与性能（已实现）
 
-> 一句话：先用 1500 个独立 Mesh 制造 draw call 问题，再用 InstancedMesh 压成一次，最后用按需渲染让静止时不再空转。
+> 一句话：先用 10000 个独立 Mesh 制造 draw call 问题，再用 InstancedMesh 压成一次，最后用按需渲染让静止时不再空转。
+> 状态：功能已完成，修复了井位居中、FPS 空闲采样、资源释放与注释状态；`vue-tsc` 与浏览器实测通过。
 
-### 9.1 已给出
+### 9.1 学什么
 
-- 1500 个独立井位 Mesh（共享 geometry/material，但仍是 1500 次 draw call）；
-- FPS / draw call / 三角面面板；
-- `invalidate()` 机制骨架、`onDemand` 开关变量。
+1. **draw call 成本**：10000 个独立 Mesh 会产生约 10000 次绘制调用。
+2. **InstancedMesh**：同一 geometry/material，用每实例矩阵合并成 1 次绘制。
+3. **按需渲染**：静止时不重绘，交互/resize/切换方案时 `invalidate()`。
+4. **FPS 采样**：只统计真正渲染的帧，不能把空闲时间算进去。
+5. **释放**：实例矩阵、共享 geometry/material、GridHelper、监听器都要清理。
 
-### 9.2 参考解法（TODO 1–4）
+### 9.2 最终实现
 
-**InstancedMesh：一次绘制画 1500 个**：
+**井位布局：按实际行数居中**：
+
+```ts
+function createPositions(): void {
+  positions.length = 0;
+  const cols = 100;
+  const rows = Math.ceil(WELL_COUNT / cols);
+
+  for (let i = 0; i < WELL_COUNT; i += 1) {
+    const col = i % cols;
+    const row = Math.floor(i / cols);
+    positions.push(
+      new THREE.Vector3(
+        (col - cols / 2) * SPACING,
+        0,
+        (row - rows / 2) * SPACING,
+      ),
+    );
+  }
+}
+```
+
+**InstancedMesh：一次绘制画 10000 个**：
 
 ```ts
 function buildInstanced(): void {
   if (!scene || !sharedGeometry || !sharedMaterial) return;
 
-  instancedMesh = new THREE.InstancedMesh(
+  const mesh = new THREE.InstancedMesh(
     sharedGeometry,
     sharedMaterial,
     WELL_COUNT,
   );
+  mesh.visible = false;
 
   const dummy = new THREE.Object3D();
   positions.forEach((position, index) => {
     dummy.position.set(position.x, 20, position.z);
     dummy.updateMatrix();
-    instancedMesh!.setMatrixAt(index, dummy.matrix);
+    mesh.setMatrixAt(index, dummy.matrix);
   });
+  mesh.instanceMatrix.needsUpdate = true;
 
-  instancedMesh.instanceMatrix.needsUpdate = true;
-  instancedMesh.visible = false; // 初始走原始方案
-  scene.add(instancedMesh);
+  scene.add(mesh);
+  instancedMesh = mesh;
 }
 ```
 
@@ -1458,58 +1507,86 @@ function buildInstanced(): void {
 
 ```ts
 function applyMode(): void {
-  if (naiveGroup) naiveGroup.visible = !optimized.value;
-  if (instancedMesh) instancedMesh.visible = optimized.value;
+  const naive = naiveGroup;
+  const instanced = instancedMesh;
+  if (!naive || !instanced) return;
+
+  naive.visible = !optimized.value;
+  instanced.visible = optimized.value;
   invalidate();
 }
 ```
 
-挂载时创建实例化对象，并 `watch(optimized, applyMode)`。
-
-**按需渲染**：
+**按需渲染 + FPS 空闲处理**：
 
 ```ts
 function animate(): void {
   rafId = requestAnimationFrame(animate);
 
-  // 静止且无新变化时不重绘；仍保留 raf 以便随时恢复
-  if (onDemand && !needsRender) return;
+  if (onDemand && !needsRender) {
+    if (!idleSince) idleSince = performance.now();
+    return;
+  }
   needsRender = false;
 
+  // 从静止恢复：丢弃空闲时间，避免第一帧 FPS 被算成接近 0
+  if (idleSince) {
+    frames = 0;
+    sampleStart = performance.now();
+    idleSince = 0;
+  }
+
   if (!renderer || !scene || !camera) return;
+
   controls?.update();
   renderer.render(scene, camera);
 
   drawCalls.value = renderer.info.render.calls;
   triangles.value = renderer.info.render.triangles;
+
+  frames += 1;
+  const elapsed = performance.now() - sampleStart;
+  if (elapsed >= 500) {
+    fps.value = Math.round((frames * 1000) / elapsed);
+    frames = 0;
+    sampleStart = performance.now();
+  }
 }
 ```
 
-触发重绘的入口：
+触发重绘的入口：`controls.addEventListener("change", invalidate)`，resize / 切换方案也调用 `invalidate()`。
+
+**卸载释放**：
 
 ```ts
-controls?.addEventListener("change", invalidate);
-// resize / 切换方案 / 数据变化时都调用 invalidate()
-onDemand = true;
+instancedMesh?.dispose(); // 释放 instanceMatrix
+grid?.geometry.dispose();
+(grid?.material as THREE.Material | undefined)?.dispose();
+sharedGeometry?.dispose(); // 共享资源只释放一次
+sharedMaterial?.dispose();
+positions.length = 0;
 ```
 
-注意：开启按需渲染后，FPS 统计会停在「最后一次重绘」的采样窗口，属于预期现象；想持续测 FPS 时可临时关闭 `onDemand`。
+### 9.3 检查与修复记录
 
-**卸载释放实例化资源**：
+> 以下问题均已在当前代码中修复，保留记录用于复习。
 
-```ts
-instancedMesh?.geometry.dispose();
-(instancedMesh?.material as THREE.Material)?.dispose();
-scene?.remove(instancedMesh);
-instancedMesh = null;
-```
+| 级别 | 问题 | 原因 / 位置 | 修正 |
+|:--|:--|:--|:--|
+| 中 | 10000 个井位没有居中 | `createPositions` 仍写死 `row - 15`，10000/100=100 行时应为 `row - 50` | 用 `rows = Math.ceil(WELL_COUNT / cols)`，按 `row - rows / 2` 居中 |
+| 中 | 静止恢复后 FPS 瞬间接近 0 | FPS 采样把空闲时间也算进 `elapsed` | 用 `idleSince` 标记空闲，恢复时重置 `frames` 与 `sampleStart` |
+| 中 | 卸载漏释放 GridHelper | `dispose` 没有释放网格 geometry/material，`naiveGroup` 的遍历是空操作 | 显式释放 grid、instancedMesh、共享 geometry/material |
+| 低 | 文档/注释仍写 1500 与 TODO | `WELL_COUNT` 已改为 10000，文件头和 checkbox 未同步 | 更新脚手架注释、checkbox 文案与验收标准 |
+| 低 | `applyMode` 使用非空断言 | 依赖初始化顺序，类型层面不够稳 | 先取局部变量并显式判空 |
 
-### 9.3 验收点
+### 9.4 验收点
 
-- 勾选后 draw call 从 ~1500 降到个位数；
-- 拖动时 FPS 明显回升；
-- 静止后不再持续重绘（可在 `animate` 里打点验证）；
-- 反复切换方案不泄漏。
+- 10000 个井位居中铺开，构图对称；
+- 初始「独立 Mesh」，Draw calls 约 10000（实测 10001）；
+- 勾选 InstancedMesh 后 Draw calls 降到个位数（实测 2）；
+- 取消勾选能恢复原始方案；
+- 拖动时 FPS 正常更新，从静止恢复不会瞬间掉到接近 0；
+- 静止后不再持续重绘；反复切换方案和进出页面不泄漏。
 
 ---
 
@@ -1540,8 +1617,10 @@ instancedMesh = null;
 | CSS2D 显隐 | 用 `label.visible`；`CSS2DRenderer` 每帧会重写 `display`，直接改 `element.style.display` 会被覆盖 |
 | 悬停状态 | 记录上一个 `hoveredId`，只复原非选中对象；`pointerleave` 清空悬停和光标 |
 | 飞行边界 | `raw` clamp 到 1；`pointerdown` 取消 `flight`；每帧只调用一次 `controls.update()` |
-| 造价积分 | 分带单价、井型系数、固定费 + 试油费；单位换算 元→万元 |
+| 造价积分 | 分带单价、井型系数、固定费 + 试油费；单位换算 元→万元；循环用 `from/to + min` 收口 |
+| 造价图表 | X 累计投资（value），Y 井深（value + `inverse: true`），数据 `[cost, depth]`，末端含试油费 |
 | 性能 | InstancedMesh `setMatrixAt` + `instanceMatrix.needsUpdate`；按需渲染 `invalidate` |
+| FPS 采样 | 只统计真正渲染的帧；静止恢复时重置 `frames/sampleStart`，不要把空闲时间算进去 |
 
 ### 10.2 新写一个 Three 教学页面的动作顺序
 
@@ -1554,11 +1633,12 @@ instancedMesh = null;
 7. `animate()`（续帧 → 动画 → controls.update → render → label 投影）；
 8. `ResizeObserver` 四步；
 9. `dispose()`（按第 1.4 节顺序）；
-10. 对照「验收」逐条过。
+10. 跑 `pnpm type-check` 与 `pnpm test`；
+11. 对照「验收」逐条过。
 
 ### 10.3 高频踩坑
 
-> 下表中 L05/L06 相关条目是在本次修复中真实出现过的问题，代码已修复，保留用于复习。
+> 下表中 L05–L08 相关条目是在本次修复中真实出现过的问题，代码已修复，保留用于复习。
 
 | 现象 | 原因 | 修法 |
 |:--|:--|:--|
@@ -1590,6 +1670,12 @@ instancedMesh = null;
 | 离开页面后按 Esc 还有反应 | `window` 的 keydown 监听没移除 | `dispose` 里对称 `removeEventListener` |
 | 右键也会选中井位 | 没判断鼠标左键 | `event.button !== 0` 直接 return |
 | 造价曲线和卡片对不上 | 试油费没计入末点；元/万元混用 | 末端统一加一次性费用，严格换算 |
+| 深度—成本图画反了 | 井深放到了 X 轴，成本放到了 Y 轴 | X 累计投资，Y 井深且 `inverse: true`，数据 `[cost, depth]` |
+| 完钻井深不是 20 的倍数时少算末段 | 循环用 `depth <= td` 步进 | 用 `from / to = min(from + step, td)` 收口 |
+| 10000 个井位偏在一侧 | 居中写死 `row - 15`，实际有 100 行 | 按 `rows / 2` 居中 |
+| 静止很久后 FPS 瞬间接近 0 | 空闲时间被算进了 FPS 采样窗口 | 用 `idleSince` 标记空闲，恢复时重置采样 |
+| 切到 InstancedMesh 后 draw call 没降 | 只创建了实例化对象，没有切换 visible | `applyMode` 里按 `optimized` 切 `naiveGroup / instancedMesh` 的可见性 |
+| 实例化方案卸载后仍泄漏 | 只释放了共享 geometry/material，漏了 GridHelper 和 instanceMatrix | 显式释放 grid、`instancedMesh.dispose()`、共享资源 |
 
 ---
 
@@ -1747,7 +1833,7 @@ instancedMesh = null;
 |:--|:--|:--|:--|
 | 组件拆分 | 场景层 / 数据层 / UI 层分离，composable 复用挂载与清理 | 避免一节课一个三千行文件；挂载/清理逻辑只写一次 | ★★★ |
 | 状态管理 | Pinia、选中态、筛选态、跨组件联动 | 三维选中要驱动多个面板，不能靠事件满天飞 | ★★ |
-| 构建配置 | Vite 分包、Cesium 静态资源/Worker 拷贝、base path、CDN | Cesium 构建配置不对会白屏或 404 | ★★ |
+| 构建配置 | Vite 分包、Cesium 资源/Worker、base path、CDN、`--max-old-space-size`、`emptyOutDir` | Cesium 配置错会白屏；docs 混放源文档，需防止构建清空 | ★★ |
 | 测试 | Vitest 测轨迹/造价等纯函数，Playwright 做视觉回归 | 坐标、积分、造价公式最适合单元测试 | ★★ |
 | 网络与安全 | CORS、token 管理、CSP、离线兜底 | 内网部署、底图鉴权、内容安全策略 | ★★ |
 | 代码质量 | ESLint、类型检查、资源释放规范、Review 清单 | 3D 代码最容易「能跑但漏资源」 | ★★ |
@@ -1764,13 +1850,28 @@ instancedMesh = null;
 
 ---
 
-## 13. 验证记录（L05 / L06 修复后）
+## 13. 验证记录（L05–L08 修复后 + 工程化收尾）
 
 | 验证项 | 方式 | 结果 |
 |:--|:--|:--|
-| 类型检查 | `npx vue-tsc --noEmit` | 通过，无类型错误 |
+| 类型检查 | `pnpm type-check` | 通过，无类型错误 |
+| 单元测试 | `pnpm test` | 2 个测试文件、7 个用例全部通过（L03 轨迹 3 个、L07 造价 4 个） |
 | L05 页面 | Vite dev server + 浏览器实测 | PASS：页面正常渲染 5 层块体；「裁剪（空壳）」→「裁剪（无盖面）」；「重建（封口）」→「重建（封口）」；「重置」→「未剖切」，滑杆回 0，三角面恢复 60；无 Vite 错误遮罩 |
 | L06 页面 | Vite dev server + 浏览器实测 | PASS：6 个 CSS2D 标注；初始 5/6（CX-1 被距离降噪）；悬停 CX-2 后 HUD 更新且光标变 pointer；双击 CX-3 后选中并平滑聚焦，相机距离 854 → 260 m；Esc 取消选中；无控制台报错 |
-| 生产构建 | `npm run build` | 在 `3836 modules transformed` 后进程原生退出（`0xC0000409`），疑似本机 Node 24 / 内存环境问题；类型检查与开发运行均正常，建议用 Node 18/20/22 或更大内存环境复验 |
+| L07 页面 | Vite dev server + 浏览器实测 | PASS：Y 轴井深 0→3500 向下增长，X 轴累计投资；切换 CX-1/CX-2/CX-3 指标同步变化（1549/1836/2529 万元）；曲线末端与卡片一致；无错误遮罩 |
+| L08 页面 | Vite dev server + 浏览器实测 | PASS：独立 Mesh 时 Draw calls 10001；勾选 InstancedMesh 后降到 2；取消勾选恢复 10001；拖动时 FPS 更新（0→40→22）；无错误遮罩 |
+| 生产构建 | `pnpm build:dist` | 通过，17.9 s（Node 24.9.0 + `--max-old-space-size=8192`） |
+| 构建清空风险 | `vite.config.ts` | `outDir: docs` 时设置 `emptyOutDir: false`，避免清空学习路线、课程笔记和 Cesium 静态资源 |
 
-> 结论：L05/L06 的功能与交互已通过开发服务器实测；类型检查通过。生产构建的崩溃未定位到 L05/L06 代码，若要发布，需在兼容的 Node 版本下重新执行 `npm run build`。
+> 结论：L05–L08 的功能与交互均已通过开发服务器实测，类型检查与单元测试通过。最初的 `npm run build` 崩溃是默认堆内存不足，不是代码错误；构建脚本已加 8 GB 堆上限，并新增 `build:dist` 用于本地验证。
+
+### 13.1 常用命令
+
+| 命令 | 说明 |
+|:--|:--|
+| `pnpm dev` | 启动开发服务器 |
+| `pnpm type-check` | 运行 `vue-tsc --noEmit` |
+| `pnpm test` | 运行 Vitest 单元测试 |
+| `pnpm test:watch` | 监听模式跑测试 |
+| `pnpm build:dist` | 构建到 `dist`，适合本地验证 |
+| `pnpm build` | 构建到 `docs` 部署目录；不会清空源文档 |

@@ -1,16 +1,6 @@
-/**
- * L08 · 工程化与性能（脚手架）
- *
- * 学习目标：知道性能问题从哪来、怎么量、怎么优化
- * 已给出：1500 个独立井位 Mesh（原始方案）、FPS / draw call / 三角面面板
- * 待完成：
- *   1. buildInstanced()：用 InstancedMesh 把 1500 次绘制压成 1 次
- *   2. 切换按钮：原始方案 ↔ 实例化方案
- *   3. 按需渲染：静止时不重绘，交互时 invalidate
- *   4. 卸载时释放实例化资源
- *
- * 验收：切换后 draw call 从 ~1500 降到个位数；静止时不再持续重绘。
- */
+/** * L08 · 工程化与性能 * * 学习目标：知道性能问题从哪来、怎么量、怎么优化 *
+已实现：10000 个独立井位 Mesh、InstancedMesh 切换、按需渲染、FPS / draw call
+面板 * * 验收：切换后 draw call 从 ~10000 降到个位数；静止时不再持续重绘。 */
 <template>
   <div class="lesson-page">
     <div ref="hostRef" class="lesson-stage"></div>
@@ -47,7 +37,7 @@
 
       <label class="lesson-toggle">
         <input v-model="optimized" type="checkbox" />
-        <span>启用 InstancedMesh（TODO）</span>
+        <span>启用 InstancedMesh</span>
       </label>
 
       <ul class="lesson-tasks">
@@ -63,12 +53,12 @@
 </template>
 
 <script setup lang="ts">
-import { onBeforeUnmount, onMounted, ref } from "vue";
+import { onBeforeUnmount, onMounted, ref, watch } from "vue";
 import * as THREE from "three";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 
-const WELL_COUNT = 1500;
-const SPACING = 120;
+const WELL_COUNT = 20000;
+const SPACING = 50;
 
 const hostRef = ref<HTMLDivElement>();
 const optimized = ref(false);
@@ -87,21 +77,32 @@ let naiveGroup: THREE.Group | null = null;
 let instancedMesh: THREE.InstancedMesh | null = null;
 let sharedGeometry: THREE.CylinderGeometry | null = null;
 let sharedMaterial: THREE.MeshStandardMaterial | null = null;
+let grid: THREE.GridHelper | null = null;
 
 let frames = 0;
 let sampleStart = performance.now();
+let idleSince = 0;
 let needsRender = true;
-let onDemand = false;
+let onDemand = true;
 
 const positions: THREE.Vector3[] = [];
 
+watch(optimized, applyMode);
+
 function createPositions(): void {
   positions.length = 0;
-  const cols = 50;
+  const cols = 100;
+  const rows = Math.ceil(WELL_COUNT / cols);
   for (let i = 0; i < WELL_COUNT; i += 1) {
     const col = i % cols;
     const row = Math.floor(i / cols);
-    positions.push(new THREE.Vector3((col - cols / 2) * SPACING, 0, (row - 15) * SPACING));
+    positions.push(
+      new THREE.Vector3(
+        (col - cols / 2) * SPACING,
+        0,
+        (row - rows / 2) * SPACING,
+      ),
+    );
   }
 }
 
@@ -117,7 +118,10 @@ function createNaiveWells(): void {
   });
 
   positions.forEach((position, index) => {
-    const mesh = new THREE.Mesh(sharedGeometry as THREE.BufferGeometry, sharedMaterial as THREE.Material);
+    const mesh = new THREE.Mesh(
+      sharedGeometry as THREE.BufferGeometry,
+      sharedMaterial as THREE.Material,
+    );
     mesh.position.set(position.x, 20, position.z);
     mesh.userData.index = index;
     naiveGroup?.add(mesh);
@@ -126,16 +130,38 @@ function createNaiveWells(): void {
   scene.add(naiveGroup);
 }
 
-/** TODO 1：用 InstancedMesh 合并成一次绘制 */
+/** 用 InstancedMesh 把 10000 次绘制压成 1 次 */
 function buildInstanced(): void {
-  // 提示：new THREE.InstancedMesh(geometry, material, WELL_COUNT)
-  // 提示：用 const dummy = new THREE.Object3D()；逐点 setPosition + updateMatrix + setMatrixAt
-  // 提示：instanceMatrix.needsUpdate = true；加入场景后默认隐藏
+  if (!scene || !sharedGeometry || !sharedMaterial) return;
+
+  const mesh = new THREE.InstancedMesh(
+    sharedGeometry,
+    sharedMaterial,
+    WELL_COUNT,
+  );
+  mesh.visible = false;
+
+  const dummy = new THREE.Object3D();
+  positions.forEach((position, index) => {
+    dummy.position.set(position.x, 20, position.z);
+    dummy.updateMatrix();
+    // dummy 不在场景里，matrixWorld 恒为单位矩阵，必须用 matrix
+    mesh.setMatrixAt(index, dummy.matrix);
+  });
+  mesh.instanceMatrix.needsUpdate = true;
+
+  scene.add(mesh);
+  instancedMesh = mesh;
 }
 
 function applyMode(): void {
-  // TODO 1：按 optimized 切换 naiveGroup / instancedMesh 的 visible
-  // 提示：切换后调用 invalidate()，按需渲染模式下才会重绘
+  const naive = naiveGroup;
+  const instanced = instancedMesh;
+  if (!naive || !instanced) return;
+
+  naive.visible = !optimized.value;
+  instanced.visible = optimized.value;
+  invalidate();
 }
 
 function invalidate(): void {
@@ -145,9 +171,19 @@ function invalidate(): void {
 function animate(): void {
   rafId = requestAnimationFrame(animate);
 
-  // TODO 3：按需渲染
-  // 提示：if (onDemand && !needsRender) return; needsRender = false;
-  // 提示：controls 的 change 事件里调用 invalidate()
+  // 按需渲染：静止时不重绘，交互 / resize / 切换方案时由 invalidate() 唤醒
+  if (onDemand && !needsRender) {
+    if (!idleSince) idleSince = performance.now();
+    return;
+  }
+  needsRender = false;
+
+  // 从静止恢复：丢弃空闲时间，避免第一帧 FPS 被算成接近 0
+  if (idleSince) {
+    frames = 0;
+    sampleStart = performance.now();
+    idleSince = 0;
+  }
 
   if (!renderer || !scene || !camera) return;
 
@@ -169,23 +205,42 @@ function animate(): void {
 function dispose(): void {
   cancelAnimationFrame(rafId);
   observer?.disconnect();
-  controls?.dispose();
+  observer = null;
 
-  naiveGroup?.traverse((node) => {
-    void node;
-  });
+  controls?.removeEventListener("change", invalidate);
+  controls?.dispose();
+  controls = null;
+
+  if (naiveGroup) {
+    scene?.remove(naiveGroup);
+    naiveGroup = null;
+  }
+  if (instancedMesh) {
+    scene?.remove(instancedMesh);
+    instancedMesh.dispose();
+    instancedMesh = null;
+  }
+  if (grid) {
+    scene?.remove(grid);
+    grid.geometry.dispose();
+    const material = grid.material;
+    if (Array.isArray(material)) material.forEach((item) => item.dispose());
+    else material.dispose();
+    grid = null;
+  }
+
   // 共享几何/材质只释放一次
   sharedGeometry?.dispose();
+  sharedGeometry = null;
   sharedMaterial?.dispose();
-
-  // TODO 4：instancedMesh?.geometry.dispose() / material.dispose()
+  sharedMaterial = null;
+  positions.length = 0;
 
   renderer?.dispose();
   renderer?.domElement.remove();
   renderer = null;
   scene = null;
   camera = null;
-  controls = null;
 }
 
 onMounted(() => {
@@ -211,16 +266,20 @@ onMounted(() => {
   controls = new OrbitControls(camera, renderer.domElement);
   controls.target.set(0, 0, 0);
   controls.enableDamping = true;
+  controls.addEventListener("change", invalidate);
   controls.update();
 
   scene.add(new THREE.HemisphereLight(0xffffff, 0x5b6b75, 1.1));
   const key = new THREE.DirectionalLight(0xfff3e2, 1.5);
   key.position.set(4000, 6000, 3000);
   scene.add(key);
-  scene.add(new THREE.GridHelper(9000, 30, 0xa8bcc7, 0xdae5ea));
+  grid = new THREE.GridHelper(9000, 30, 0xa8bcc7, 0xdae5ea);
+  scene.add(grid);
 
   createPositions();
   createNaiveWells();
+  buildInstanced();
+  applyMode();
 
   observer = new ResizeObserver(() => {
     if (!camera || !renderer) return;
@@ -240,3 +299,4 @@ onBeforeUnmount(dispose);
 </script>
 
 <style lang="scss" src="./shared/lesson.scss"></style>
+

@@ -1,13 +1,8 @@
 /**
- * L07 · 造价语义联动（脚手架）
+ * L07 · 造价语义联动
  *
  * 学习目标：把三维选中接到业务数据上
- * 已给出：3 个井位、单击选中、井列表按钮、ECharts 容器、造价参数表
- * 待完成：
- *   1. computeCost()：按井深分带积分，输出累计投资曲线
- *   2. buildOption()：把曲线画成"井深—累计投资"图
- *   3. 切换井位时同步：三维高亮 + 指标 + 图表
- *   4. 卸载时 dispose 图表
+ * 已实现：3 个井位、单击选中、井列表、分带积分、ECharts 深度—成本剖面、选中联动
  *
  * 口径：综合单价随井深递增，乘井型系数，另加钻前/搬安/设计与试油压裂。
  * 验收：切换三口井，指标与曲线都跟着变；曲线末端 = 卡片里的单井投资。
@@ -68,8 +63,7 @@ import { computed, onBeforeUnmount, onMounted, ref } from "vue";
 import * as THREE from "three";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 import * as echarts from "echarts";
-
-type WellType = "vertical" | "directional" | "horizontal";
+import { computeCost, type WellType } from "./shared/cost";
 
 interface WellDef {
   id: string;
@@ -79,34 +73,29 @@ interface WellDef {
   position: THREE.Vector3;
 }
 
-interface CostBand {
-  from: number;
-  to: number;
-  rate: number;
-}
-
 const WELLS: WellDef[] = [
-  { id: "W-01", name: "CX-1", type: "vertical", td: 3120, position: new THREE.Vector3(-170, 0, -40) },
-  { id: "W-02", name: "CX-2", type: "directional", td: 3480, position: new THREE.Vector3(-10, 0, 80) },
-  { id: "W-03", name: "CX-3", type: "horizontal", td: 3860, position: new THREE.Vector3(140, 0, -60) },
+  {
+    id: "W-01",
+    name: "CX-1",
+    type: "vertical",
+    td: 3120,
+    position: new THREE.Vector3(-170, 0, -40),
+  },
+  {
+    id: "W-02",
+    name: "CX-2",
+    type: "directional",
+    td: 3480,
+    position: new THREE.Vector3(-10, 0, 80),
+  },
+  {
+    id: "W-03",
+    name: "CX-3",
+    type: "horizontal",
+    td: 3860,
+    position: new THREE.Vector3(140, 0, -60),
+  },
 ];
-
-const COST_BANDS: CostBand[] = [
-  { from: 0, to: 600, rate: 2600 },
-  { from: 600, to: 1500, rate: 3200 },
-  { from: 1500, to: 2500, rate: 3900 },
-  { from: 2500, to: 3200, rate: 4600 },
-  { from: 3200, to: 4200, rate: 5400 },
-];
-
-const TYPE_FACTOR: Record<WellType, number> = {
-  vertical: 1,
-  directional: 1.06,
-  horizontal: 1.15,
-};
-
-const FIXED_COST = 370; // 钻前 + 搬安 + 设计（万元）
-const STIM_COST: Record<WellType, number> = { vertical: 60, directional: 80, horizontal: 420 };
 
 const hostRef = ref<HTMLDivElement>();
 const chartRef = ref<HTMLDivElement>();
@@ -129,33 +118,64 @@ let chart: echarts.ECharts | null = null;
 const wellMeshes = new Map<string, THREE.Mesh>();
 const baseColors = new Map<string, THREE.Color>();
 const pickTargets: THREE.Mesh[] = [];
+const raycaster = new THREE.Raycaster();
+
+const ACTIVE_COLOR = new THREE.Color("#E0532F");
+const BASE_COLOR = new THREE.Color("#8FA6B2");
+const BLACK = new THREE.Color("#000000");
+
 let downX = 0;
 let downY = 0;
 
-function rateAt(depth: number): number {
-  const band = COST_BANDS.find((item) => depth >= item.from && depth < item.to);
-  return band ? band.rate : 5400;
-}
-
-/** TODO 1：按 20 m 步长积分，返回累计投资点 */
-function computeCost(well: WellDef): { total: number; perMeter: number; points: { depth: number; cost: number }[] } {
-  // 提示：每步 cost += meters * rateAt(mid) * TYPE_FACTOR[well.type] / 10000
-  // 提示：曲线起点补上 FIXED_COST，终点再加 STIM_COST[well.type]
-  void well;
-  return { total: 0, perMeter: 0, points: [] };
-}
-
-/** TODO 2：ECharts 配置 */
-function buildOption(points: { depth: number; cost: number }[]): echarts.EChartsOption {
-  void points;
-  return {};
+/** 深度—成本剖面：X 轴累计投资，Y 轴井深且向下增长 */
+function buildOption(
+  points: { depth: number; cost: number }[],
+): echarts.EChartsOption {
+  return {
+    grid: { left: 52, right: 34, top: 28, bottom: 38 },
+    tooltip: {
+      trigger: "axis",
+      axisPointer: { type: "cross" },
+      formatter: (params: unknown) => {
+        const list = Array.isArray(params) ? params : [params];
+        const first = list[0] as { value?: [number, number] } | undefined;
+        const [cost, depth] = first?.value ?? [0, 0];
+        return `井深 ${depth.toFixed(0)} m<br/>累计投资 ${cost.toFixed(0)} 万元`;
+      },
+    },
+    xAxis: {
+      type: "value",
+      name: "累计投资（万元）",
+      nameTextStyle: { fontSize: 10, color: "#8a9ca7" },
+      axisLabel: { fontSize: 10 },
+      splitLine: { lineStyle: { color: "#eef3f6" } },
+    },
+    yAxis: {
+      type: "value",
+      inverse: true,
+      name: "井深（m）",
+      nameTextStyle: { fontSize: 10, color: "#8a9ca7" },
+      axisLabel: { fontSize: 10 },
+      splitLine: { lineStyle: { color: "#eef3f6" } },
+    },
+    series: [
+      {
+        type: "line",
+        smooth: true,
+        showSymbol: false,
+        lineStyle: { width: 2, color: "#0b6e99" },
+        areaStyle: { opacity: 0.14, color: "#0b6e99" },
+        data: points.map((item) => [item.cost, item.depth]),
+      },
+    ],
+  };
 }
 
 function updateChart(): void {
-  // TODO 1 + 2 + 3：算成本、写指标、渲染图表
-  // 提示：const result = computeCost(selectedWell.value)
-  // 提示：totalCost.value / perMeter.value = ...
-  // 提示：chart?.setOption(buildOption(result.points), true)
+  const result = computeCost(selectedWell.value);
+  totalCost.value = result.total;
+  perMeter.value = result.perMeter;
+  chart?.setOption(buildOption(result.points), true);
 }
 
 function selectWell(id: string): void {
@@ -164,33 +184,36 @@ function selectWell(id: string): void {
   wellMeshes.forEach((mesh, wellId) => {
     const material = mesh.material as THREE.MeshStandardMaterial;
     const active = wellId === id;
-    material.color.copy(active ? new THREE.Color("#E0532F") : baseColors.get(wellId) ?? new THREE.Color("#8FA6B2"));
-    material.emissive.set(active ? "#E0532F" : "#000000");
+    material.color.copy(active ? ACTIVE_COLOR : (baseColors.get(wellId) ?? BASE_COLOR));
+    material.emissive.copy(active ? ACTIVE_COLOR : BLACK);
     material.emissiveIntensity = active ? 0.35 : 0;
   });
 
   updateChart();
 }
 
-function hitTest(event: PointerEvent): string | null {
+function hitTest(event: { clientX: number; clientY: number }): string | null {
   if (!renderer || !camera) return null;
   const rect = renderer.domElement.getBoundingClientRect();
+  if (!rect.width || !rect.height) return null;
+
   const ndc = new THREE.Vector2(
     ((event.clientX - rect.left) / rect.width) * 2 - 1,
     -((event.clientY - rect.top) / rect.height) * 2 + 1,
   );
-  const raycaster = new THREE.Raycaster();
   raycaster.setFromCamera(ndc, camera);
   const hit = raycaster.intersectObjects(pickTargets, false)[0];
   return hit ? (hit.object.userData.wellId as string) : null;
 }
 
 function onPointerDown(event: PointerEvent): void {
+  if (event.button !== 0) return;
   downX = event.clientX;
   downY = event.clientY;
 }
 
 function onPointerUp(event: PointerEvent): void {
+  if (event.button !== 0) return;
   if (Math.hypot(event.clientX - downX, event.clientY - downY) > 6) return;
   const id = hitTest(event);
   if (id) selectWell(id);
@@ -201,7 +224,11 @@ function createWell(well: WellDef): THREE.Mesh {
   baseColors.set(well.id, base.clone());
   const mesh = new THREE.Mesh(
     new THREE.CylinderGeometry(7, 7, 50, 16),
-    new THREE.MeshStandardMaterial({ color: base, roughness: 0.5, metalness: 0.12 }),
+    new THREE.MeshStandardMaterial({
+      color: base,
+      roughness: 0.5,
+      metalness: 0.12,
+    }),
   );
   mesh.position.set(well.position.x, 25, well.position.z);
   mesh.userData.wellId = well.id;
@@ -218,18 +245,35 @@ function animate(): void {
 function dispose(): void {
   cancelAnimationFrame(rafId);
   observer?.disconnect();
-  controls?.dispose();
-  renderer?.domElement.removeEventListener("pointerdown", onPointerDown);
-  renderer?.domElement.removeEventListener("pointerup", onPointerUp);
-  // TODO 4：chart?.dispose()
+  observer = null;
+
+  const canvas = renderer?.domElement;
+  canvas?.removeEventListener("pointerdown", onPointerDown);
+  canvas?.removeEventListener("pointerup", onPointerUp);
+
+  // 井柱与网格的 geometry / material 都要释放
+  scene?.traverse((node) => {
+    const mesh = node as THREE.Mesh;
+    mesh.geometry?.dispose();
+    const material = mesh.material;
+    if (Array.isArray(material)) material.forEach((item) => item.dispose());
+    else material?.dispose();
+  });
+
+  wellMeshes.clear();
+  pickTargets.length = 0;
+  baseColors.clear();
+
   chart?.dispose();
   chart = null;
+  controls?.dispose();
+  controls = null;
   renderer?.dispose();
-  renderer?.domElement.remove();
+  canvas?.remove();
+
   renderer = null;
   scene = null;
   camera = null;
-  controls = null;
 }
 
 onMounted(() => {
@@ -275,14 +319,6 @@ onMounted(() => {
 
   if (chartRef.value) {
     chart = echarts.init(chartRef.value);
-    chart.setOption({
-      title: {
-        text: "完成 TODO 后显示曲线",
-        left: "center",
-        top: "middle",
-        textStyle: { fontSize: 11, color: "#93a4ae", fontWeight: "normal" },
-      },
-    });
   }
 
   selectWell(selectedId.value);
@@ -305,3 +341,4 @@ onBeforeUnmount(dispose);
 </script>
 
 <style lang="scss" src="./shared/lesson.scss"></style>
+

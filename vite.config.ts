@@ -34,6 +34,8 @@ export default defineConfig({
   base: "./",
   build: {
     outDir: "docs",
+    // docs 里同时存放学习路线、课程笔记和 Cesium 静态资源，构建时不要清空
+    emptyOutDir: false,
     rollupOptions: {
       input: {
         index: "index.html",

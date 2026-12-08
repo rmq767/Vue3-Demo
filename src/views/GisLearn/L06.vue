@@ -1,12 +1,7 @@
-/**
- * L06 · 标注、相机与交互
- *
- * 学习目标：把"能看"变成"好用"
- * 已实现：6 个井位、CSS2D 标注、悬停高亮、双击缓动飞行、
- *         标注降噪、Esc 取消选中、完整资源清理
- *
- * 验收：悬停有反馈；双击平滑飞行且拖拽可打断；拉远后标注不重叠；Esc 生效。
- */
+/** * L06 · 标注、相机与交互 * * 学习目标：把"能看"变成"好用" * 已实现：6
+个井位、CSS2D 标注、悬停高亮、双击缓动飞行、 * 标注降噪、Esc
+取消选中、完整资源清理 * *
+验收：悬停有反馈；双击平滑飞行且拖拽可打断；拉远后标注不重叠；Esc 生效。 */
 <template>
   <div class="lesson-page">
     <div ref="hostRef" class="lesson-stage"></div>
@@ -167,6 +162,8 @@ function createLabel(well: WellPoint): CSS2DObject {
 
 function selectWell(id: string | null): void {
   selectedId.value = id;
+  // 选中井位后，相机聚焦到该井位
+  camera?.lookAt(id ? wellMeshes.get(id)!.position : new THREE.Vector3());
   wellMeshes.forEach((mesh, wellId) => {
     const material = mesh.material as THREE.MeshStandardMaterial;
     const base = baseColors.get(wellId) ?? BASE_COLOR;

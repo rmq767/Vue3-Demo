@@ -59,15 +59,7 @@ m，水平位移 ≈ 681 m（±5%）。 */
 import { onBeforeUnmount, onMounted, ref } from "vue";
 import * as THREE from "three";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
-
-interface SurveyPoint {
-  /** 测深（m） */
-  md: number;
-  /** 井斜角（°） */
-  inc: number;
-  /** 方位角（°，以 +x 为 0） */
-  azi: number;
-}
+import { buildTrajectory, type SurveyPoint } from "./shared/trajectory";
 
 const SURVEY: SurveyPoint[] = [
   { md: 0, inc: 0, azi: 30 },
@@ -90,87 +82,6 @@ let controls: OrbitControls | null = null;
 let observer: ResizeObserver | null = null;
 let rafId = 0;
 let trajectoryMesh: THREE.Mesh | null = null;
-
-/**
- * TODO 1：把测斜数据积分成三维点（场景坐标，y 向下为负）
- *
- * 测斜数据描述的是“在测深 md 处，井眼朝哪个方向”：井斜 inc + 方位 azi。
- * 想拿到坐标，就要从井口出发，沿井眼方向一小步一小步地“走”，记录每一步的位移：
- *
- *        竖直参考
- *           │＼
- *           │  ＼   dMD（沿井眼的一小步）
- *           │    ＼
- *           │      ＼
- *
- *   dTVD = cos(inc) · dMD   这一小步贡献的垂深
- *   dS   = sin(inc) · dMD   这一小步贡献的水平位移
- *
- * 水平位移再按方位角分解到水平面（azi 以 +x 为 0°）：
- *   dx = dS · cos(azi)
- *   dz = dS · sin(azi)
- *   dy = -dTVD              场景里 y 向下为负
- *
- * 每一步的增量加到“上一点”上，累加完就是整条轨迹。
- */
-function buildTrajectory(): THREE.Vector3[] {
-  // 步长越小越接近真实积分；20 m 在精度和点数之间比较平衡
-  const STEP = 20;
-  if (SURVEY.length < 2) return [];
-
-  const endMd = SURVEY[SURVEY.length - 1].md;
-
-  /**
-   * 在任意测深 md 处插值出井斜 / 方位角（返回弧度）。
-   * 测点之间 inc / azi 视为线性变化：
-   *   1. 找到 md 落在的区间 [prev, next]
-   *   2. 比例 t = (md - prev.md) / (next.md - prev.md)
-   *   3. 线性插值，再把“度”转成“弧度”（三角函数只认弧度）
-   */
-  const sampleAt = (md: number) => {
-    let i = 0;
-    // 测点按 md 递增排列，顺序找到所在区间（最后一段兜底）
-    while (i < SURVEY.length - 2 && md > SURVEY[i + 1].md) i += 1;
-    const prev = SURVEY[i];
-    const next = SURVEY[i + 1];
-    const t = THREE.MathUtils.clamp((md - prev.md) / (next.md - prev.md), 0, 1);
-    return {
-      inc: THREE.MathUtils.degToRad(prev.inc + (next.inc - prev.inc) * t),
-      azi: THREE.MathUtils.degToRad(prev.azi + (next.azi - prev.azi) * t),
-    };
-  };
-
-  // points[i] 保存“走到第 i 步之后”的位置，首点固定在井口
-  const points: THREE.Vector3[] = [new THREE.Vector3(0, 0, 0)];
-  let md = 0;
-
-  while (md < endMd) {
-    // 正常一步 20 m；接近井底时最后一步不足 20 m，用 endMd 收口
-    const nextMd = Math.min(md + STEP, endMd);
-    const dMd = nextMd - md;
-
-    // 取区间中点角：inc 在区间内线性变化，中点角比端点角更接近真实积分
-    const { inc, azi } = sampleAt((md + nextMd) / 2);
-
-    // 这一小步拆成两个分量：垂深、水平位移
-    const dTvd = Math.cos(inc) * dMd;
-    const dHoriz = Math.sin(inc) * dMd;
-    const last = points[points.length - 1];
-
-    // 水平位移按方位角拆到 x / z，并在上一点的基础上累加
-    points.push(
-      new THREE.Vector3(
-        last.x + dHoriz * Math.cos(azi),
-        last.y - dTvd,
-        last.z + dHoriz * Math.sin(azi),
-      ),
-    );
-
-    md = nextMd;
-  }
-
-  return points;
-}
 
 /** TODO 2：把轨迹点变成可见的井眼 */
 function buildWellbore(points: THREE.Vector3[]): void {
@@ -295,7 +206,7 @@ onMounted(() => {
   buildScene();
 
   // TODO 1 + 2：数据 → 点 → 井眼
-  const points = buildTrajectory();
+  const points = buildTrajectory(SURVEY);
   if (points.length > 1) buildWellbore(points);
 
   observer = new ResizeObserver(() => {
