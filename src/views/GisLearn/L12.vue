@@ -1,6 +1,6 @@
 <!-- prettier-ignore -->
 /**
- * L12 · 井身结构与完井段（脚手架）
+ * L12 · 井身结构与完井段（已实现）
  *
  * ============ 这一课到底在干什么（人话版） ============
  *
@@ -20,7 +20,7 @@
  *   - 表格：看得见每一段的起止测深和长度；
  *   - 联动：点表格行，三维里对应段高亮。
  *
- * ============ 已给出 / 你要补 ============
+ * ============ 已给出 / 本课实现 ============
  *
  * 已给出：
  *   - 测斜数据、井轨迹、井眼圆管
@@ -28,10 +28,10 @@
  *   - 显隐开关、井段表、选中高亮、场景生命周期
  *   - sliceTrajectoryByMd()：按测深截取轨迹点
  *
- * TODO 1：buildCasingMeshes
+ * 核心 1：buildCasingMeshes
  *   为每层套管截取对应轨迹，沿轨迹扫出圆管。
  *
- * TODO 2：buildCompletionMeshes
+ * 核心 2：buildCompletionMeshes
  *   为射孔/压裂段在轨迹上放标记球。
  *
  * ============ 验收标准 ============
@@ -104,8 +104,8 @@
       </div>
 
       <ul class="lesson-tasks">
-        <li>TODO 1：buildCasingMeshes 分段圆管</li>
-        <li>TODO 2：buildCompletionMeshes 射孔/压裂标记</li>
+        <li>buildCasingMeshes：分段圆管</li>
+        <li>buildCompletionMeshes：射孔/压裂标记</li>
         <li>观察：套管半径逐层变小</li>
         <li>观察：射孔段和压裂段的标记差异</li>
       </ul>
@@ -160,10 +160,38 @@ interface CasingDef {
  * 这里所有套管都从井口 0 m 开始，方便观察「套娃」关系。
  */
 const CASINGS: CasingDef[] = [
-  { id: "c-conductor", name: "导管", fromMd: 0, toMd: 120, radius: 52, color: "#9aa7b1" },
-  { id: "c-surface", name: "表层套管", fromMd: 0, toMd: 900, radius: 40, color: "#7f8c8d" },
-  { id: "c-technical", name: "技术套管", fromMd: 0, toMd: 2100, radius: 28, color: "#5d6d7e" },
-  { id: "c-production", name: "生产套管", fromMd: 0, toMd: 2600, radius: 18, color: "#e0b45c" },
+  {
+    id: "c-conductor",
+    name: "导管",
+    fromMd: 0,
+    toMd: 120,
+    radius: 52,
+    color: "#9aa7b1",
+  },
+  {
+    id: "c-surface",
+    name: "表层套管",
+    fromMd: 0,
+    toMd: 900,
+    radius: 40,
+    color: "#7f8c8d",
+  },
+  {
+    id: "c-technical",
+    name: "技术套管",
+    fromMd: 0,
+    toMd: 2100,
+    radius: 28,
+    color: "#5d6d7e",
+  },
+  {
+    id: "c-production",
+    name: "生产套管",
+    fromMd: 0,
+    toMd: 2600,
+    radius: 18,
+    color: "#e0b45c",
+  },
 ];
 
 interface CompletionDef {
@@ -177,10 +205,38 @@ interface CompletionDef {
 
 /** 完井段：射孔段短、标记小；压裂段更短但标记大 */
 const COMPLETIONS: CompletionDef[] = [
-  { id: "p-1", name: "射孔段 1", kind: "perforation", fromMd: 2260, toMd: 2340, color: "#e15759" },
-  { id: "p-2", name: "射孔段 2", kind: "perforation", fromMd: 2400, toMd: 2460, color: "#e15759" },
-  { id: "f-1", name: "压裂段 1", kind: "fracture", fromMd: 2500, toMd: 2540, color: "#4e79a7" },
-  { id: "f-2", name: "压裂段 2", kind: "fracture", fromMd: 2560, toMd: 2600, color: "#4e79a7" },
+  {
+    id: "p-1",
+    name: "射孔段 1",
+    kind: "perforation",
+    fromMd: 2260,
+    toMd: 2340,
+    color: "#e15759",
+  },
+  {
+    id: "p-2",
+    name: "射孔段 2",
+    kind: "perforation",
+    fromMd: 2400,
+    toMd: 2460,
+    color: "#e15759",
+  },
+  {
+    id: "f-1",
+    name: "压裂段 1",
+    kind: "fracture",
+    fromMd: 2500,
+    toMd: 2540,
+    color: "#4e79a7",
+  },
+  {
+    id: "f-2",
+    name: "压裂段 2",
+    kind: "fracture",
+    fromMd: 2560,
+    toMd: 2600,
+    color: "#4e79a7",
+  },
 ];
 
 const hostRef = ref<HTMLDivElement>();
@@ -266,7 +322,7 @@ function buildWellbore(): void {
 
 /**
  * =====================================================================
- * TODO 1：为每层套管生成圆管
+ * 核心 1：为每层套管生成圆管
  * =====================================================================
  *
  * 已给出：
@@ -329,14 +385,47 @@ function buildWellbore(): void {
 function buildCasingMeshes(): void {
   if (!casingGroup) return;
 
-  // TODO: 遍历 CASINGS，按上面的步骤生成圆管。
-  // 下面是清空旧内容的示例，先保留，避免重复调用时叠出两层。
-  casingGroup.clear();
+  // 先释放旧内容，避免重复调用时叠出两层、也避免显存泄漏
+  clearGroup(casingGroup);
+
+  for (let i = 0; i < CASINGS.length; i++) {
+    const casing = CASINGS[i];
+    // 截取轨迹点
+    const segment = sliceTrajectoryByMd(
+      trajectoryPoints,
+      casing.fromMd,
+      casing.toMd,
+    );
+    if (segment.length < 2) continue;
+    // 把折线变成平滑曲线
+    const curve = new THREE.CatmullRomCurve3(segment);
+    // 沿曲线扫出圆管
+    const geometry = new THREE.TubeGeometry(
+      curve,
+      Math.max(12, segment.length * 2), // 沿井眼方向的细分
+      casing.radius, // 半径
+      16, // 截面圆边数
+      false, // 不闭合
+    );
+    // 每个套管单独 new 一个材质（不要共用！）
+    const material = new THREE.MeshStandardMaterial({
+      color: casing.color,
+      transparent: true,
+      opacity: 0.4,
+      roughness: 0.5,
+      side: THREE.DoubleSide,
+      depthWrite: false,
+    });
+    // 建 Mesh、写 userData、加进 Group
+    const mesh = new THREE.Mesh(geometry, material);
+    mesh.userData.segmentId = casing.id; // 选中联动要用
+    casingGroup?.add(mesh);
+  }
 }
 
 /**
  * =====================================================================
- * TODO 2：为射孔 / 压裂段生成标记
+ * 核心 2：为射孔 / 压裂段生成标记
  * =====================================================================
  *
  * 已给出：
@@ -375,8 +464,63 @@ function buildCasingMeshes(): void {
 function buildCompletionMeshes(): void {
   if (!completionGroup) return;
 
-  // TODO: 遍历 COMPLETIONS，按上面的步骤放标记。
-  completionGroup.clear();
+  clearGroup(completionGroup);
+
+  // 同一种完井类型共用一个球体几何；材质按「段」创建，
+  // 这样选中一段时，这段的所有球一起高亮，其他段不受影响。
+  const geometries: Record<"perforation" | "fracture", THREE.SphereGeometry> = {
+    perforation: new THREE.SphereGeometry(10, 12, 12),
+    fracture: new THREE.SphereGeometry(20, 12, 12),
+  };
+
+  for (let i = 0; i < COMPLETIONS.length; i += 1) {
+    const completion = COMPLETIONS[i];
+    const segment = sliceTrajectoryByMd(
+      trajectoryPoints,
+      completion.fromMd,
+      completion.toMd,
+    );
+    if (segment.length < 2) continue;
+
+    const material = new THREE.MeshStandardMaterial({
+      color: completion.color,
+      transparent: true,
+      opacity: 0.4,
+      roughness: 0.5,
+      side: THREE.DoubleSide,
+      depthWrite: false,
+    });
+
+    const geometry = geometries[completion.kind];
+
+    segment.forEach((point) => {
+      const mesh = new THREE.Mesh(geometry, material);
+      // 位置放在 mesh 上，几何体就能被同一段的所有球复用
+      mesh.position.copy(point);
+      mesh.userData.segmentId = completion.id; // 选中联动要用
+      completionGroup?.add(mesh);
+    });
+  }
+}
+
+/**
+ * 已给出：清空 Group，并释放旧几何 / 材质
+ *
+ * Group.clear() 只把子对象从场景树里摘掉，不会释放显存；
+ * 重建套管 / 标记前先走这个函数，避免旧资源一直占着 GPU。
+ */
+function clearGroup(group: THREE.Group | null): void {
+  group?.traverse((child) => {
+    const mesh = child as THREE.Mesh;
+    mesh.geometry?.dispose();
+    const material = mesh.material as
+      | THREE.Material
+      | THREE.Material[]
+      | undefined;
+    if (Array.isArray(material)) material.forEach((item) => item.dispose());
+    else material?.dispose();
+  });
+  group?.clear();
 }
 
 /** 已给出：点表格行后，让对应井段高亮 */
@@ -494,7 +638,7 @@ onMounted(() => {
   completionGroup = new THREE.Group();
   scene.add(casingGroup, completionGroup);
 
-  // TODO 1 / TODO 2：数据 → 圆管 / 标记
+  // 核心 1 / 核心 2：数据 → 圆管 / 标记
   buildCasingMeshes();
   buildCompletionMeshes();
 
@@ -572,3 +716,4 @@ onBeforeUnmount(dispose);
   color: #8a9ca7;
 }
 </style>
+

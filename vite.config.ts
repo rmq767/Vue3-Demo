@@ -31,6 +31,14 @@ export default defineConfig({
       "@": resolve(__dirname, "./src"),
     },
   },
+  css: {
+    preprocessorOptions: {
+      scss: {
+        // 使用 Dart Sass 现代 API，避免 legacy-js-api 弃用警告
+        api: "modern-compiler",
+      },
+    },
+  },
   base: "./",
   build: {
     outDir: "docs",
@@ -60,9 +68,7 @@ export default defineConfig({
         manualChunks(id: any) {
           if (id.includes("node_modules")) {
             return (
-              id
-                .toString()
-                .match(/\/node_modules\/(?!.pnpm)(?<moduleName>[^\/]*)\//)
+              id.toString().match(/\/node_modules\/(?!.pnpm)([^\/]*)\//)
                 ?.groups!.moduleName ?? "vender"
             );
           }
