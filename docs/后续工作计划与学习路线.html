@@ -268,6 +268,7 @@
     border-radius: var(--radius);
     padding: 20px 22px;
     box-shadow: var(--shadow);
+    min-width: 0;
   }
 
   .card.flat { box-shadow: none; }
@@ -546,6 +547,49 @@
 
   .callout strong { color: var(--accent-dark); }
 
+  .chain {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    align-items: center;
+    background: #0f1f1c;
+    color: #d9eee8;
+    padding: 14px 16px;
+    border-radius: 12px;
+    font-size: 13px;
+    line-height: 1.5;
+  }
+
+  .chain span {
+    background: rgba(255, 255, 255, 0.07);
+    border: 1px solid rgba(255, 255, 255, 0.14);
+    padding: 4px 9px;
+    border-radius: 6px;
+    white-space: nowrap;
+  }
+
+  .chain i {
+    color: #f0b58f;
+    font-style: normal;
+  }
+
+  pre.code {
+    margin: 0;
+    max-width: 100%;
+    background: #0f1f1c;
+    color: #d9eee8;
+    padding: 16px 18px;
+    border-radius: 12px;
+    overflow-x: auto;
+    font-family: "JetBrains Mono", "Cascadia Code", Consolas, monospace;
+    font-size: 12.5px;
+    line-height: 1.65;
+    tab-size: 2;
+  }
+
+  pre.code .c { color: #8fb3aa; }
+  pre.code .k { color: #f0b58f; }
+
   /* ---------- Footer ---------- */
   footer {
     border-top: 1px solid var(--rule);
@@ -572,7 +616,7 @@
   }
 
   @media (max-width: 760px) {
-    .grid-2, .grid-3 { grid-template-columns: 1fr; }
+    .grid-2, .grid-3 { grid-template-columns: minmax(0, 1fr); }
     .section-head { grid-template-columns: 1fr; gap: 8px; }
     .section-no { padding-top: 0; border-top: 0; }
     .checklist { grid-template-columns: 1fr; }
@@ -599,7 +643,7 @@
 <header class="hero">
   <div class="wrap">
     <div class="eyebrow">GisLearn · 后续计划</div>
-    <h1>从八节能力课<br />到可交付的三维造价产品</h1>
+    <h1>从九节能力课<br />到可交付的三维造价产品</h1>
     <p class="lead">
       八节课已经把「渲染、坐标、井轨迹、地层、剖切、交互、造价、性能」跑通。
       接下来不再是学 API，而是把能力组装成业务模块：先 M2 方案对比，再 M3 剖面、M4 井筒、M5 地理底座。
@@ -612,8 +656,8 @@
 
     <div class="metrics">
       <div class="metric">
-        <strong>8 / 8</strong>
-        <span>课程已实现并验证</span>
+        <strong>9 / 9</strong>
+        <span>九门已实现并验证</span>
       </div>
       <div class="metric">
         <strong>7</strong>
@@ -637,6 +681,7 @@
     <a href="#roadmap">总体路线</a>
     <a href="#m2">M2 方案对比</a>
     <a href="#m3m5">M3–M5</a>
+    <a href="#sync">双引擎同步</a>
     <a href="#learning">学习地图</a>
     <a href="#dod">验收清单</a>
     <a href="#risks">风险</a>
@@ -652,7 +697,7 @@
       <div class="section-no">01</div>
       <div>
         <h2>当前状态：能力课已经闭环</h2>
-        <p>八节课不是八个孤立页面，而是一条完整链路：能画、能定位、能表达井、能表达地层、能剖切、能交互、能接业务、能扛性能。</p>
+        <p>九节课不是九个孤立页面，而是一条完整链路：能画、能定位、能表达井、能表达地层、能剖切、能交互、能接业务、能扛性能、能双引擎融合。</p>
       </div>
     </div>
 
@@ -662,6 +707,7 @@
         <ul class="clean">
           <li>L01 渲染闭环与拾取、L02 坐标与底图、L03 井轨迹、L04 地层体</li>
           <li>L05 剖切封口、L06 标注与相机、L07 造价联动、L08 实例化与按需渲染</li>
+          <li>L09 Cesium × Three 双引擎视角同步，两种主导模式均验证通过</li>
           <li>L05–L08 的资源释放、交互边界、图表方向等问题已修复</li>
           <li>课程笔记已沉淀实现思路、踩坑与验收标准</li>
         </ul>
@@ -883,6 +929,217 @@
     </div>
   </section>
 
+  <!-- 专题：Cesium × Three 同步 -->
+  <section id="sync">
+    <div class="section-head">
+      <div class="section-no">专题</div>
+      <div>
+        <h2>Cesium × Three：一套相机，两个引擎</h2>
+        <p>后续做三维 GIS，大概率是 Cesium 负责地球/地形/影像，Three 负责井、地层和工程效果。两者要看起来像同一个场景，关键是相机、坐标和渲染顺序完全对齐。</p>
+      </div>
+    </div>
+
+    <div class="grid-2">
+      <div class="card accent">
+        <h3><span class="dot"></span>Cesium 主导（建议先学）</h3>
+        <p class="small">Cesium 拥有相机和交互，Three 叠一层透明画布，每帧跟随 Cesium 相机。</p>
+        <ul class="clean">
+          <li>适合：地球是主角，井/地层/管线是局部叠加</li>
+          <li>优点：地形、影像、相机约束、地下模式都直接用 Cesium</li>
+          <li>难点：Three 物体默认不会被地形遮挡</li>
+          <li>落地：M5 地理底座优先用这套</li>
+        </ul>
+      </div>
+      <div class="card warm">
+        <h3><span class="dot warm"></span>Three 主导</h3>
+        <p class="small">Three 拥有相机和 OrbitControls，Cesium 每帧跟随 Three 相机。</p>
+        <ul class="clean">
+          <li>适合：局部工程场景是主角，地球只是背景</li>
+          <li>优点：Three 的相机、后处理、拾取完全可控</li>
+          <li>难点：要把 Three 的相机位姿反算成 ECEF</li>
+          <li>落地：M4 井筒/局部地质场景可优先用</li>
+        </ul>
+      </div>
+    </div>
+
+    <div class="card flat" style="margin-top:16px">
+      <h3>坐标链：所有同步问题都从这里开始</h3>
+      <div class="chain">
+        <span>WGS84 经纬度</span><i>→</i>
+        <span>Cartesian3（ECEF，米）</span><i>→</i>
+        <span>ENU 局部坐标（东/北/天）</span><i>→</i>
+        <span>Three 世界坐标（x=东, y=上, z=-北）</span>
+      </div>
+      <p class="small" style="margin-top:10px">原点取区块中心，Three 场景用局部米制坐标；不要直接把 ECEF 的百万级坐标塞进 float32，否则模型会抖。</p>
+    </div>
+
+    <div class="grid-2" style="margin-top:16px">
+      <div class="card">
+        <h3>Cesium 主导：每帧把相机搬给 Three</h3>
+        <pre class="code"><span class="c">// 1. Three 画布透明、不挡鼠标</span>
+const threeRenderer = new THREE.WebGLRenderer({ alpha: true, antialias: true });
+threeRenderer.setClearColor(0x000000, 0);
+threeCanvas.style.pointerEvents = "none";
+
+<span class="c">// 2. 建立 ENU 原点与坐标轴映射</span>
+const origin = Cesium.Cartesian3.fromDegrees(lon0, lat0, h0);
+const enuToFixed = Cesium.Transforms.eastNorthUpToFixedFrame(origin);
+const fixedToEnu = Cesium.Matrix4.inverse(enuToFixed, new Cesium.Matrix4());
+
+<span class="c">// ENU(x东,y北,z天) → Three(x东,y上,z-北)</span>
+const threeFromEnu = new THREE.Matrix4().set(
+  1, 0, 0, 0,
+  0, 0, 1, 0,
+  0,-1, 0, 0,
+  0, 0, 0, 1
+);
+const threeFromFixed = new THREE.Matrix4()
+  .fromArray(Cesium.Matrix4.toArray(fixedToEnu))
+  .premultiply(threeFromEnu);
+
+<span class="c">// 3. Cesium 渲染完后，同步相机并渲染 Three</span>
+function syncThreeCamera() {
+  const cam = viewer.camera;
+  const m = new THREE.Matrix4()
+    .fromArray(Cesium.Matrix4.toArray(cam.inverseViewMatrix))
+    .premultiply(threeFromFixed);
+
+  m.decompose(threeCamera.position, threeCamera.quaternion, threeCamera.scale);
+
+  const f = cam.frustum as Cesium.PerspectiveFrustum;
+  threeCamera.fov = Cesium.Math.toDegrees(f.fovy);
+  threeCamera.aspect = f.aspectRatio;
+  threeCamera.near = f.near;
+  threeCamera.far = f.far;
+  threeCamera.updateProjectionMatrix();
+  threeCamera.updateMatrixWorld();
+
+  threeRenderer.render(threeScene, threeCamera);
+}
+viewer.scene.postRender.addEventListener(syncThreeCamera);</pre>
+      </div>
+      <div class="card">
+        <h3>Three 主导：反方向同步</h3>
+        <pre class="code"><span class="c">// Three 相机 → ENU → ECEF</span>
+threeCamera.updateMatrixWorld();
+
+const threeToEnu = new THREE.Matrix4().set(
+  1, 0, 0, 0,
+  0, 0,-1, 0,
+  0, 1, 0, 0,
+  0, 0, 0, 1
+);
+const camToFixedThree = new THREE.Matrix4()
+  .fromArray(Cesium.Matrix4.toArray(enuToFixed))
+  .multiply(threeToEnu)
+  .multiply(threeCamera.matrixWorld);
+
+const camToFixed = Cesium.Matrix4.fromArray(camToFixedThree.toArray());
+const position = Cesium.Matrix4.getTranslation(
+  camToFixed, new Cesium.Cartesian3()
+);
+const rotation = Cesium.Matrix4.getMatrix3(
+  camToFixed, new Cesium.Matrix3()
+);
+const direction = Cesium.Matrix3.multiplyByVector(
+  rotation, new Cesium.Cartesian3(0, 0, -1), new Cesium.Cartesian3()
+);
+const up = Cesium.Matrix3.multiplyByVector(
+  rotation, new Cesium.Cartesian3(0, 1, 0), new Cesium.Cartesian3()
+);
+
+viewer.camera.setView({
+  destination: position,
+  orientation: { direction, up }
+});
+viewer.scene.screenSpaceCameraController.enableInputs = false;</pre>
+        <p class="small" style="margin-top:10px">还要把 Three 的 fov/aspect/near/far 写回 Cesium 的 <code>PerspectiveFrustum</code>，否则视角会「看着对、比例不对」。</p>
+      </div>
+    </div>
+
+    <div class="table-wrap" style="margin-top:16px">
+      <table>
+        <thead>
+          <tr>
+            <th>常见坑</th>
+            <th>现象</th>
+            <th>处理</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td><strong>轴映射不一致</strong></td>
+            <td>模型翻转、旋转 90°、东西南北颠倒</td>
+            <td>明确 Three 用 x=东、y=上、z=-北，并用 <code>threeFromEnu</code> 统一转换</td>
+          </tr>
+          <tr>
+            <td><strong>只同步位置</strong></td>
+            <td>平移对了，但俯仰/横滚漂移</td>
+            <td>同步完整位姿：用 <code>matrixWorld</code> / 四元数，不要只 copy position</td>
+          </tr>
+          <tr>
+            <td><strong>投影不同步</strong></td>
+            <td>缩放速度、视野、物体大小不一致</td>
+            <td>同步 fov、aspect、near、far；正交/透视分别处理</td>
+          </tr>
+          <tr>
+            <td><strong>深度不共享</strong></td>
+            <td>Three 的井/地层穿透地形，永远画在最上面</td>
+            <td>两套 WebGL 上下文不共享深度缓冲；选择 overlay 接受遮挡问题，或做深度纹理/共享深度，或把需要遮挡的物体改成 Cesium Primitive</td>
+          </tr>
+          <tr>
+            <td><strong>指针与拾取冲突</strong></td>
+            <td>Three 层挡住 Cesium 操作，或拾取坐标错位</td>
+            <td>overlay 设 <code>pointer-events: none</code>；拾取统一在 Cesium 或转发事件后用同一相机矩阵</td>
+          </tr>
+          <tr>
+            <td><strong>渲染循环重复</strong></td>
+            <td>画面抖动、双倍渲染、按需渲染失效</td>
+            <td>在 Cesium <code>postRender</code> 里同步渲染 Three，或统一用一个 RAF；两边共用 <code>invalidate()</code></td>
+          </tr>
+          <tr>
+            <td><strong>float32 精度</strong></td>
+            <td>离原点越远，模型抖动越明显</td>
+            <td>用局部原点/RTC；ECEF 计算留在 Cesium，转 Three 前先减去原点</td>
+          </tr>
+          <tr>
+            <td><strong>2D / Columbus 模式</strong></td>
+            <td>透视公式套到正交视图上，比例完全不对</td>
+            <td>根据 Cesium 相机类型切换 Three 的透视/正交相机</td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+
+    <div class="card flat" style="margin-top:16px">
+      <h3>L09 已实现并验证</h3>
+      <p class="small">位置：<code>src/views/GisLearn/L09.vue</code>。双画布、HUD、模式切换、两种相机同步和资源清理均已完成。</p>
+      <div class="grid-2">
+        <div>
+          <p class="small"><strong>已实现</strong></p>
+          <ul class="clean">
+            <li><code>buildFrame()</code>：ENU → Three 轴映射</li>
+            <li><code>syncThreeFromCesium()</code>：Cesium 主导</li>
+            <li><code>syncCesiumFromThree()</code>：Three 主导</li>
+            <li>模式切换、HUD、同步帧计数、资源清理</li>
+          </ul>
+        </div>
+        <div>
+          <p class="small"><strong>实测结果</strong></p>
+          <ul class="clean">
+            <li>Cesium 主导：16 个盒子角点最大偏差 0 px</li>
+            <li>切 Three 主导：位姿/投影不变，跳变 0 px</li>
+            <li>Three 主导滚轮：Cesium 跟随，盒子仍 0 px 偏差</li>
+            <li>关闭同步：Cesium 可操作，Three 冻结不跟随</li>
+          </ul>
+        </div>
+      </div>
+      <div class="note" style="margin-top:14px">
+        <strong>复习要点：</strong>Three 的 x=东、y=上、z=-北；Cesium 主导复制 <code>inverseViewMatrix</code>，Three 主导反算 ECEF；两套 WebGL 深度不共享。
+      </div>
+    </div>
+  </section>
+
   <!-- 5. 学习地图 -->
   <section id="learning">
     <div class="section-head">
@@ -939,6 +1196,12 @@
             <td>Entity vs Primitive、TerrainProvider、3D Tiles、相机体系</td>
             <td>M5 地理底座</td>
             <td><span class="badge p2">★★</span></td>
+          </tr>
+          <tr>
+            <td><strong>Cesium × Three 双引擎</strong></td>
+            <td>相机矩阵同步、ENU/ECEF、投影同步、深度与拾取</td>
+            <td>M4/M5 三维 GIS 融合</td>
+            <td><span class="badge p3">★★★</span></td>
           </tr>
           <tr>
             <td><strong>剖切与封口</strong></td>

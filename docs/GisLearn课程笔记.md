@@ -21,8 +21,10 @@
 | L06 | `/GisLearn/L06` | 标注与相机 | 悬停、双击飞行、标注降噪、Esc | 已实现（已修复悬停/清理等问题） |
 | L07 | `/GisLearn/L07` | 造价语义联动 | 分带积分、ECharts 深度—成本剖面、选中联动 | 已实现（已修复图表方向/资源释放） |
 | L08 | `/GisLearn/L08` | 工程化与性能 | InstancedMesh、按需渲染、draw call 观测 | 已实现（已修复居中/FPS/释放） |
+| L09 | `/GisLearn/L09` | 双引擎视角同步 | Cesium × Three 相机矩阵同步、两种主导模式 | 已实现（双引擎同步验证通过） |
 
-> 说明：L02–L08 的实现都已补全；L05–L08 的检查与修复记录分别见 6.3、7.3、8.3、9.3，且全部通过 `vue-tsc` 类型检查与浏览器实测（见第 13 章）。
+> 说明：L02–L08 的实现都已补全；L05–L08 的检查与修复记录分别见 6.3、7.3、8.3、9.3，且全部通过 `vue-tsc` 类型检查与浏览器实测（见第 14 章）。
+> L09 已实现：双画布、HUD、模式切换、清理，以及 `buildFrame / syncThreeFromCesium / syncCesiumFromThree` 三个核心函数（见第 13 章）。
 > 本文第 6–9 章给出 L05–L08 的实现思路与参考解法，便于快速复现。
 
 ---
@@ -1605,6 +1607,7 @@ positions.length = 0;
 | 释放 | raf/observer/事件先停 → controls → traverse dispose → renderer.dispose → 移除 DOM |
 | 坐标体系 | WGS84/CGCS2000 经纬度（度）、`Cartesian3`（ECEF，米）、`Cartographic`（弧度）、Web 墨卡托瓦片（x/y/z）、Three 局部 ENU（米）各自用途 |
 | Cesium 坐标转换 | `fromDegrees` 度→ECEF；`Cartographic.fromCartesian` → 弧度；`toDegrees`；`pickEllipsoid` 屏幕→椭球面点；`SceneTransforms.worldToWindowCoordinates` 反向 |
+| Cesium × Three 同步 | ENU 原点 + 相机矩阵；Cesium 主导复制 `inverseViewMatrix`，Three 主导反算 ECEF；同步 fov/aspect/near/far；两套 WebGL 深度不共享 |
 | 坐标加密 | WGS84 国际基准；CGCS2000 ≈ WGS84；GCJ-02 非线性偏移 300~700 m（高德/腾讯）；BD-09 在 GCJ-02 上再偏（百度） |
 | 底图搭配 | 天地图/Esri 用 WGS84；高德/腾讯转 GCJ-02；百度转 BD-09；入库统一 WGS84，仅在展示层转换 |
 | Cesium 属性更新 | 必须包 `ConstantProperty`；`requestRenderMode` 下手动 `requestRender()` |
@@ -1669,6 +1672,9 @@ positions.length = 0;
 | 改了 `element.style.display` 标注仍显示 | `CSS2DRenderer` 每帧会重写 display | 用 `label.visible` 控制显隐 |
 | 离开页面后按 Esc 还有反应 | `window` 的 keydown 监听没移除 | `dispose` 里对称 `removeEventListener` |
 | 右键也会选中井位 | 没判断鼠标左键 | `event.button !== 0` 直接 return |
+| Cesium/Three 视角漂移 | 只同步 position，没同步四元数与投影 | 同步完整矩阵 + fov/aspect/near/far |
+| Three 叠层物体穿透地形 | 两个 WebGL 上下文不共享深度 | 接受 overlay，或做深度纹理/共享深度，或改用 Cesium Primitive |
+| 双引擎画面抖动 | ECEF 百万级坐标塞进 float32 | 用局部原点/RTC，Three 只存局部米制坐标 |
 | 造价曲线和卡片对不上 | 试油费没计入末点；元/万元混用 | 末端统一加一次性费用，严格换算 |
 | 深度—成本图画反了 | 井深放到了 X 轴，成本放到了 Y 轴 | X 累计投资，Y 井深且 `inverse: true`，数据 `[cost, depth]` |
 | 完钻井深不是 20 的倍数时少算末段 | 循环用 `depth <= td` 步进 | 用 `from / to = min(from + step, td)` 收口 |
@@ -1842,15 +1848,183 @@ positions.length = 0;
 ### 12.12 建议的补课顺序
 
 1. **先跑通八课**，每课对照「验收点」自查。
-2. **优先补 ★★★**：线性代数与矩阵、坐标/投影/高程基准、最小曲率法、造价口径、性能度量、组件化架构。
+2. **优先补 ★★★**：线性代数与矩阵、坐标/投影/高程基准、最小曲率法、造价口径、性能度量、Cesium×Three 双引擎同步、组件化架构。
 3. **做项目时按需补 ★★**：Cesium Primitive/3D Tiles、剖切封口、标注降噪、InstancedMesh 进阶、ECharts 联动。
 4. **长期再碰 ★**：CSG、Marching Cubes、体渲染、WITSML 实时对接、移动端容灾。
 
 > 不要一上来就啃体渲染和 CSG。先把「坐标对、数据对、口径对、性能可观测」这四件事做扎实，三维效果才有业务价值。
 
+### 12.13 Cesium × Three 双引擎视角同步（后续三维 GIS 必备）
+
+> 结论：后续 M4/M5 大概率要 Cesium 管地球、Three 管井/地层。同步的核心不是「让两个相机差不多」，而是「让同一套位姿和投影在两个引擎里完全一致」。
+
+**两种架构**：
+
+| 架构 | 谁控制相机 | 适合 | 关键动作 |
+|:--|:--|:--|:--|
+| Cesium 主导 | Cesium | 地球/地形/影像为主，井与地层是叠加 | 每帧把 Cesium 相机矩阵搬给 Three |
+| Three 主导 | Three | 局部工程场景为主，地球只是背景 | 每帧把 Three 相机位姿反算成 ECEF |
+
+**坐标链**：
+
+```
+WGS84 经纬度 → Cartesian3（ECEF，米）→ ENU（东/北/天）→ Three（x=东, y=上, z=-北）
+```
+
+原点取区块中心，Three 用局部米制坐标，避免 float32 抖动。
+
+**Cesium 主导的核心代码**：
+
+```ts
+const origin = Cesium.Cartesian3.fromDegrees(lon0, lat0, h0);
+const enuToFixed = Cesium.Transforms.eastNorthUpToFixedFrame(origin);
+const fixedToEnu = Cesium.Matrix4.inverse(enuToFixed, new Cesium.Matrix4());
+
+// ENU(x东,y北,z天) → Three(x东,y上,z-北)
+const threeFromEnu = new THREE.Matrix4().set(
+  1, 0, 0, 0,
+  0, 0, 1, 0,
+  0,-1, 0, 0,
+  0, 0, 0, 1,
+);
+const threeFromFixed = new THREE.Matrix4()
+  .fromArray(Cesium.Matrix4.toArray(fixedToEnu))
+  .premultiply(threeFromEnu);
+
+function syncThreeCamera(): void {
+  const cam = viewer.camera;
+  const m = new THREE.Matrix4()
+    .fromArray(Cesium.Matrix4.toArray(cam.inverseViewMatrix))
+    .premultiply(threeFromFixed);
+
+  m.decompose(threeCamera.position, threeCamera.quaternion, threeCamera.scale);
+
+  const f = cam.frustum as Cesium.PerspectiveFrustum;
+  threeCamera.fov = Cesium.Math.toDegrees(f.fovy);
+  threeCamera.aspect = f.aspectRatio;
+  threeCamera.near = f.near;
+  threeCamera.far = f.far;
+  threeCamera.updateProjectionMatrix();
+  threeCamera.updateMatrixWorld();
+
+  threeRenderer.render(threeScene, threeCamera);
+}
+viewer.scene.postRender.addEventListener(syncThreeCamera);
+```
+
+**必须记住的坑**：
+
+1. 轴映射：ENU 的 y 是北、z 是天；Three 通常 y 向上，必须显式转换，否则模型会翻/转 90°。
+2. 只同步 position 不够：俯仰、横滚会漂，必须同步完整矩阵或四元数。
+3. 投影也要同步：fov、aspect、near、far 任一不一致，缩放速度和物体大小就会不同。
+4. 两套 WebGL 上下文不共享深度：Three 叠层默认会穿透地形；需要遮挡时做深度纹理/共享深度，或把物体改成 Cesium Primitive。
+5. 指针：overlay 设 `pointer-events: none`，拾取统一在 Cesium 或转发事件后用同一相机矩阵。
+6. 渲染循环：在 Cesium `postRender` 同步渲染，或统一一个 RAF；按需渲染时两边共用 `invalidate()`。
+7. 2D/Columbus 模式是正交投影，不能直接套透视相机公式。
+
+**建议下一步做成 L09**：Cesium 地球 + 透明 Three 层 + 已知经纬度的盒子和 Cesium 点重合 + 切换两种相机控制权 + HUD 显示高度/FOV/aspect。验收标准是「旋转、缩放、倾斜时不漂移，盒子和点始终重合」。
+
+> 当前进展：L09 已实现并验证，位置 `src/views/GisLearn/L09.vue`；Cesium 主导与 Three 主导两种模式均通过浏览器实测，见第 13 章。
+
 ---
 
-## 13. 验证记录（L05–L08 修复后 + 工程化收尾）
+## 13. L09 · 双引擎视角同步（已实现）
+
+> 定位：M4/M5 的前置能力，让 Cesium 与 Three 看起来像同一个场景。
+> 文件：`src/views/GisLearn/L09.vue`
+> 状态：已实现并通过浏览器实测；Cesium 主导、Three 主导两种模式都能保持盒子重合。
+
+### 13.1 已给出
+
+- Cesium Viewer + Esri WGS84 影像 + 透明 Three 叠加层（`pointer-events: none`）
+- 已知 ENU 原点、Cesium 盒子与点、Three 同尺寸线框盒子、坐标轴、地面网格
+- 模式切换：Cesium 主导 / Three 主导 / 关闭同步
+- HUD：模式、原点、相机高度、FOV/aspect、同步帧
+- Cesium `postRender` 驱动 Cesium 主导；`requestAnimationFrame` 驱动 Three 主导
+- `dispose()` 清理 viewer、renderer、监听、raf、Three 几何/材质
+
+### 13.2 三个核心实现
+
+**TODO 1：`buildFrame()` 建立 ENU → Three 轴映射**
+
+```ts
+const threeFromEnu = new THREE.Matrix4().set(
+  1, 0, 0, 0,
+  0, 0, 1, 0,
+  0,-1, 0, 0,
+  0, 0, 0, 1,
+);
+const threeFromFixed = new THREE.Matrix4()
+  .fromArray(Cesium.Matrix4.toArray(fixedToEnu))
+  .premultiply(threeFromEnu);
+
+frame = { threeFromEnu, threeFromFixed };
+```
+
+**TODO 2：`syncThreeFromCesium()`**
+
+- 用 `cam.inverseViewMatrix` 得到「相机 → ECEF」
+- 左乘 `frame.threeFromFixed`，得到「相机 → Three」
+- `decompose` 出 position / quaternion / scale
+- 同步 fov、aspect、near、far，并 `updateProjectionMatrix / updateMatrixWorld`
+
+```ts
+const m = new THREE.Matrix4()
+  .fromArray(Cesium.Matrix4.toArray(cam.inverseViewMatrix))
+  .premultiply(frame.threeFromFixed);
+m.decompose(threeCamera.position, threeCamera.quaternion, threeCamera.scale);
+
+const f = cam.frustum as Cesium.PerspectiveFrustum;
+threeCamera.fov = Cesium.Math.toDegrees(f.fovy);
+threeCamera.aspect = f.aspectRatio;
+threeCamera.near = f.near;
+threeCamera.far = f.far;
+threeCamera.updateProjectionMatrix();
+threeCamera.updateMatrixWorld();
+```
+
+**TODO 3：`syncCesiumFromThree()`**
+
+- 构造 `threeToEnu`（TODO 1 的逆映射）
+- `camToFixed = enuToFixed * threeToEnu * threeCamera.matrixWorld`
+- 从 `camToFixed` 取 position / rotation
+- `direction = rotation * (0,0,-1)`，`up = rotation * (0,1,0)`
+- `viewer.camera.setView({ destination, orientation: { direction, up } })`
+- 把 Three 的 fov/aspect/near/far 写回 Cesium 的 `PerspectiveFrustum`
+
+### 13.3 实现顺序与验收（复习用）
+
+1. 先做实现 1，确认轴映射：Three 的 x=东、y=上、z=-北。
+2. 再做实现 2，用「Cesium 主导」把 Three 线框盒子和 Cesium 盒子对齐。
+3. 最后做实现 3，用「Three 主导」反向控制 Cesium。
+
+验收：
+
+- Cesium 盒子与 Three 线框盒子重合；
+- 切换两种模式时视角连续、不跳变；
+- 旋转、缩放、倾斜时盒子不漂移；
+- 卸载后无监听、raf、GPU 资源残留。
+
+**实测结果**：
+
+- Cesium 主导：16 个盒子角点投影偏差最大 0 px；
+- 切到 Three 主导：高度、FOV、aspect、相机位姿均无变化，跳变 0 px；
+- Three 主导滚轮：Cesium 高度 2200 → 2092.5 → 1273.1 → 861.7 m，盒子仍 0 px 偏差；
+- 关闭同步：Cesium 仍可滚轮缩放，Three 冻结不跟随，符合预期；
+- 无控制台报错。
+
+### 13.4 关键坑
+
+- 只同步 position → 俯仰/横滚漂移，必须同步完整位姿。
+- 不同步 fov/aspect/near/far → 缩放速度和物体大小不一致。
+- 两套 WebGL 上下文不共享深度 → Three 叠层会穿透地形。
+- overlay 不设 `pointer-events: none` → Cesium 收不到鼠标。
+- ECEF 百万级坐标塞进 float32 → 模型抖动，必须用局部原点。
+- 2D/Columbus 是正交投影，不能直接套透视相机公式。
+
+---
+
+## 14. 验证记录（L05–L09 修复后 + 工程化收尾）
 
 | 验证项 | 方式 | 结果 |
 |:--|:--|:--|
@@ -1860,10 +2034,11 @@ positions.length = 0;
 | L06 页面 | Vite dev server + 浏览器实测 | PASS：6 个 CSS2D 标注；初始 5/6（CX-1 被距离降噪）；悬停 CX-2 后 HUD 更新且光标变 pointer；双击 CX-3 后选中并平滑聚焦，相机距离 854 → 260 m；Esc 取消选中；无控制台报错 |
 | L07 页面 | Vite dev server + 浏览器实测 | PASS：Y 轴井深 0→3500 向下增长，X 轴累计投资；切换 CX-1/CX-2/CX-3 指标同步变化（1549/1836/2529 万元）；曲线末端与卡片一致；无错误遮罩 |
 | L08 页面 | Vite dev server + 浏览器实测 | PASS：独立 Mesh 时 Draw calls 10001；勾选 InstancedMesh 后降到 2；取消勾选恢复 10001；拖动时 FPS 更新（0→40→22）；无错误遮罩 |
+| L09 页面 | Vite dev server + 浏览器实测 | PASS：Cesium 主导 16 角点最大偏差 0 px；切 Three 主导跳变 0 px；滚轮 2200→2092.5→1273.1→861.7 m 仍重合；关闭同步后 Cesium 可操作、Three 冻结；无错误遮罩 |
 | 生产构建 | `pnpm build:dist` | 通过，17.9 s（Node 24.9.0 + `--max-old-space-size=8192`） |
 | 构建清空风险 | `vite.config.ts` | `outDir: docs` 时设置 `emptyOutDir: false`，避免清空学习路线、课程笔记和 Cesium 静态资源 |
 
-> 结论：L05–L08 的功能与交互均已通过开发服务器实测，类型检查与单元测试通过。最初的 `npm run build` 崩溃是默认堆内存不足，不是代码错误；构建脚本已加 8 GB 堆上限，并新增 `build:dist` 用于本地验证。
+> 结论：L05–L09 的功能与交互均已通过开发服务器实测，类型检查与单元测试通过。最初的 `npm run build` 崩溃是默认堆内存不足，不是代码错误；构建脚本已加 8 GB 堆上限，并新增 `build:dist` 用于本地验证。
 
 ### 13.1 常用命令
 
