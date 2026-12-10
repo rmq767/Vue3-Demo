@@ -66,12 +66,10 @@ export default defineConfig({
           );
         },
         manualChunks(id: any) {
-          if (id.includes("node_modules")) {
-            return (
-              id.toString().match(/\/node_modules\/(?!.pnpm)([^\/]*)\//)
-                ?.groups!.moduleName ?? "vender"
-            );
-          }
+          if (!id.includes("node_modules")) return;
+          // pnpm 的真实包路径在 .pnpm 之后，取第二段 node_modules 的包名
+          const match = id.match(/\/node_modules\/(?!\.pnpm)([^/]+)\//);
+          return match?.[1] ?? "vendor";
         },
         // manualChunks(id) {
         //   if (id.includes('node_modules')) {
