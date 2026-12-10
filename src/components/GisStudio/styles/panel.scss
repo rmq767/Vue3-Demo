@@ -1,0 +1,50 @@
+// 工作台左侧面板的通用样式，绘制页与渲染页共用
+
+.panel-section {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+
+  & + .panel-section {
+    margin-top: 16px;
+  }
+
+  &.is-grow {
+    flex: 1;
+    min-height: 0;
+  }
+}
+
+.panel-title {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 600;
+  color: #303133;
+}
+
+.panel-hint {
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.7;
+  color: #909399;
+}
+
+.panel-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.panel-code {
+  flex: 1;
+  min-height: 160px;
+  margin: 0;
+  padding: 12px;
+  overflow: auto;
+  font-size: 12px;
+  line-height: 1.6;
+  white-space: pre-wrap;
+  word-break: break-all;
+  background-color: #f7f8fa;
+  border-radius: 4px;
+}
