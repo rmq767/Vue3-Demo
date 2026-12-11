@@ -1,6 +1,12 @@
 import type { MapFeature } from "@/components/GisStudio";
 
-/** 渲染页面的示例数据，与绘制页产出的结构一致 */
+/**
+ * 渲染页的示例数据。
+ *
+ * 结构与绘制页产出的 JSON 完全一致（MapFeature），
+ * 所以可以直接把绘制页「复制 JSON」的结果替换到这里来渲染。
+ * 坐标取自成都周边，与地图初始视角同一区域。
+ */
 export const DEMO_FEATURES: MapFeature[] = [
   {
     type: "polygon",

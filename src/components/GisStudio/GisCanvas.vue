@@ -1,5 +1,6 @@
 <template>
   <div ref="containerRef" class="gis-canvas">
+    <!-- 初始化失败时用文字兜底，避免整块区域白屏、用户不知道发生了什么 -->
     <p v-if="initError" class="gis-canvas__error">
       地图初始化失败：{{ initError }}
     </p>
@@ -7,18 +8,38 @@
 </template>
 
 <script lang="ts" setup>
+/**
+ * 地图容器组件。
+ *
+ * 只做一件事：把 Cesium 实例的生命周期和 Vue 组件对齐。
+ * - mounted 时创建地图，通过 ready 事件把句柄交给父组件；
+ * - unmounted 时销毁地图，释放 WebGL 上下文和所有监听。
+ *
+ * 它不包含任何业务逻辑，绘制/渲染都由父组件拿 handle 自行组织。
+ */
+
 import { onBeforeUnmount, onMounted, ref, shallowRef } from "vue";
 import { createMapViewer, type MapHandle } from "./viewer";
 
 defineOptions({ name: "GisCanvas" });
 
 const emit = defineEmits<{
+  /** 地图创建成功，父组件用它注册绘制或渲染 */
   (e: "ready", handle: MapHandle): void;
+  /** 地图创建失败（WebGL 不可用、静态资源加载失败等） */
   (e: "error", error: Error): void;
 }>();
 
 const containerRef = ref<HTMLDivElement>();
+
+/**
+ * 用 shallowRef 而不是 ref：
+ * Cesium 实例内部有大量循环引用和私有字段，深度响应式代理既没有意义，
+ * 又会带来明显的性能损耗甚至运行时报错。
+ */
 const map = shallowRef<MapHandle>();
+
+/** 初始化失败信息，为空表示正常 */
 const initError = ref("");
 
 onMounted(() => {
@@ -38,6 +59,7 @@ onMounted(() => {
 });
 
 onBeforeUnmount(() => {
+  // 父组件的 onBeforeUnmount 先执行，此时绘制会话已销毁，这里再销毁地图
   map.value?.destroy();
   map.value = undefined;
 });
