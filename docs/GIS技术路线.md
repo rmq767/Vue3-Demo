@@ -19,6 +19,8 @@
 
 **一句话选型**：二维用 Leaflet，三维 GIS 用 Cesium，数字孪生大屏用“Cesium 相机 + Three 场景”，地下地质用纯 Three。四条路线共享同一套数据模型、局部 ENU 约定和设计 token。
 
+> 单个页面该选哪套引擎组合（纯 Cesium / Cesium + Three / 纯 Three）、判断阈值与重评估信号，见《GIS 引擎选型决策》，本文只讲选定之后的实现方案。
+
 **许可证结论**：引擎本身都是低风险开源许可（CesiumJS Apache-2.0、Leaflet BSD-2-Clause、Three MIT、Turf MIT）。高风险在**底图/影像数据**：直接请求高德、Esri、OSM 的瓦片，并隐藏 Cesium 版权容器，只适合演示，不能直接作为商业交付。
 
 **低风险组合**：`CesiumJS（Apache-2.0）+ Three（MIT）+ Leaflet（BSD-2-Clause）+ Turf（MIT）+ coordtransform（MIT）`；底图/地形优先自托管 `OSM/Protomaps` 或购买高德/天地图/Esri 授权；不要选 Mapbox GL JS v2+、Unity/Unreal 这类非开源引擎。GSAP 3.13 商用免费但非 OSI，严格开源项目可换 MIT 动画库。
