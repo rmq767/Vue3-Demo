@@ -1,6 +1,6 @@
 <!-- prettier-ignore -->
 /**
- * L14 · 模型部件拾取与高亮（脚手架）
+ * L14 · 模型部件拾取与高亮（已实现）
  *
  * ============ 这一课到底在干什么（人话版） ============
  *
@@ -40,7 +40,7 @@
  *    最直观的选中反馈是给部件套一个 Box3Helper（线框盒）。
  *    它不影响模型材质，也不需要改 shader，适合做教学和调试。
  *
- * ============ 已给出 / 你要补 ============
+ * ============ 已给出 / 本课实现 ============
  *
  * 已给出：
  *   - 渲染器、PBR 环境、灯光、相机、OrbitControls
@@ -122,8 +122,8 @@
         </button>
       </div>
       <p v-else class="l14-empty">
-        部件列表还是空的：去补
-        <code>collectParts()</code>，把场景树里的设备节点收集出来。
+        部件列表为空：确认模型节点带有
+        <code>userData.kind</code> 与 <code>userData.label</code> 字段。
       </p>
 
       <div v-if="selectedPart" class="l14-info">
@@ -439,9 +439,6 @@ function countTriangles(object: THREE.Object3D): number {
  * =====================================================================
  */
 function collectParts(root: THREE.Group): void {
-  // TODO: 按上面的步骤遍历模型树。
-  // 现在先留空，页面会显示「部件列表还是空的」。
-
   // 清空旧数据
   partMap.clear();
   parts.value = [];
@@ -517,7 +514,6 @@ function collectParts(root: THREE.Group): void {
  * =====================================================================
  */
 function pickPart(event: MouseEvent): void {
-  // TODO: 按上面的步骤实现。
   if (!camera || !renderer || !modelRoot) return;
   // 屏幕坐标 → NDC
   const rect = renderer.domElement.getBoundingClientRect();

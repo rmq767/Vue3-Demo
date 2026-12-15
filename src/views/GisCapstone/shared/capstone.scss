@@ -1,0 +1,221 @@
+/**
+ * GisCapstone 总览 / 阶段 0 的公共样式（亮色文档风，沿用项目 DESIGN.md 的 token）
+ * 阶段 1 地图工作台使用独立的暗色 HUD 样式。
+ */
+.cs-page {
+  --bg: #eef2f4;
+  --surface: #ffffff;
+  --surface-alt: #f6f8fa;
+  --border: #d9e1e6;
+  --border-strong: #b9c7cf;
+  --text: #18252d;
+  --text-2: #4e606b;
+  --muted: #788a94;
+  --primary: #0b6e99;
+  --primary-hover: #085a7d;
+  --success: #2e7d32;
+  --warning: #a96500;
+  --info: #2f6fa8;
+  --gas: #0e7490;
+  --water: #386fa4;
+  --sulfur: #a97b12;
+
+  min-height: 100vh;
+  background:
+    radial-gradient(120% 70% at 50% 0%, #fbfdfe 0%, #eef2f4 55%, #e7eef2 100%);
+  color: var(--text);
+  font-family: "PingFang SC", "Microsoft YaHei", "Noto Sans SC", sans-serif;
+  -webkit-font-smoothing: antialiased;
+}
+
+.cs-topbar {
+  position: sticky;
+  top: 0;
+  z-index: 10;
+  display: flex;
+  align-items: center;
+  gap: 18px;
+  height: 56px;
+  padding: 0 28px;
+  background: rgba(255, 255, 255, 0.86);
+  border-bottom: 1px solid var(--border);
+  backdrop-filter: blur(10px);
+}
+
+.cs-brand {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  font-size: 13px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  color: var(--text);
+  text-decoration: none;
+
+  i {
+    width: 8px;
+    height: 8px;
+    border-radius: 2px;
+    background: var(--primary);
+    box-shadow: 0 0 0 3px rgba(11, 110, 153, 0.14);
+  }
+}
+
+.cs-crumb {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 11px;
+  color: var(--muted);
+
+  button {
+    padding: 0;
+    border: none;
+    background: transparent;
+    color: var(--primary);
+    font-size: 11px;
+    cursor: pointer;
+
+    &:hover {
+      text-decoration: underline;
+    }
+  }
+}
+
+.cs-nav {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  margin-left: auto;
+
+  button,
+  a {
+    padding: 6px 10px;
+    border-radius: 4px;
+    border: none;
+    background: transparent;
+    color: var(--text-2);
+    font-size: 11px;
+    text-decoration: none;
+    cursor: pointer;
+    transition: background 0.16s ease, color 0.16s ease;
+
+    &:hover {
+      background: var(--surface-alt);
+      color: var(--primary);
+    }
+
+    &.is-active {
+      background: rgba(11, 110, 153, 0.1);
+      color: var(--primary);
+      font-weight: 500;
+    }
+  }
+}
+
+.cs-tag {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 7px;
+  border-radius: 4px;
+  background: var(--surface-alt);
+  border: 1px solid var(--border);
+  color: var(--text-2);
+  font-size: 10px;
+  line-height: 1.5;
+  white-space: nowrap;
+
+  &.is-primary {
+    background: rgba(11, 110, 153, 0.1);
+    border-color: rgba(11, 110, 153, 0.28);
+    color: var(--primary);
+  }
+
+  &.is-success {
+    background: rgba(46, 125, 50, 0.1);
+    border-color: rgba(46, 125, 50, 0.28);
+    color: var(--success);
+  }
+
+  &.is-warning {
+    background: rgba(169, 101, 0, 0.1);
+    border-color: rgba(169, 101, 0, 0.28);
+    color: var(--warning);
+  }
+
+  &.is-gas {
+    background: rgba(14, 116, 144, 0.1);
+    border-color: rgba(14, 116, 144, 0.28);
+    color: var(--gas);
+  }
+}
+
+.cs-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  height: 36px;
+  padding: 0 16px;
+  border-radius: 4px;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--text-2);
+  font-size: 12px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: all 0.16s ease;
+
+  &:hover {
+    border-color: var(--primary);
+    color: var(--primary);
+  }
+
+  &-primary {
+    background: var(--primary);
+    border-color: var(--primary);
+    color: #ffffff;
+
+    &:hover {
+      background: var(--primary-hover);
+      border-color: var(--primary-hover);
+      color: #ffffff;
+    }
+  }
+}
+
+.cs-card {
+  border-radius: 8px;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  box-shadow: 0 6px 20px rgba(24, 37, 45, 0.05);
+}
+
+.cs-section-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 16px;
+  margin-bottom: 16px;
+
+  h2 {
+    margin: 0;
+    font-size: 20px;
+    font-weight: 600;
+    letter-spacing: 0.02em;
+  }
+
+  p {
+    margin: 4px 0 0;
+    font-size: 12px;
+    color: var(--muted);
+  }
+
+  em {
+    font-style: normal;
+    font-size: 11px;
+    color: var(--muted);
+    white-space: nowrap;
+  }
+}
