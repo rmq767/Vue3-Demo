@@ -359,8 +359,8 @@ const STAGES: StageItem[] = [
     title: "空间分析与几何算法",
     engine: "纯 Cesium（Entity + 拾取）",
     summary:
-      "模板已给出：真实 Cesium 地图（Entity 渲染 + 点位拾取 + 拖拽框选）；6 个核心函数（点面判断、量算、网格索引、屏幕框转经纬度）由你实现。",
-    deliverables: ["射线法点面判断", "折线长度 / 多边形面积", "网格空间索引", "Cesium 屏幕框选 → 经纬度 BBox"],
+      "模板已给出：真实 Cesium 地图（Entity 渲染 + 点位拾取）；5 个核心函数（点面判断、量算、网格空间索引）由你实现。",
+    deliverables: ["射线法点面判断", "折线长度 / 多边形面积", "网格空间索引"],
     lessons: ["L07", "L10", "L11", "L12"],
     status: "next",
     statusLabel: "模板待实现",

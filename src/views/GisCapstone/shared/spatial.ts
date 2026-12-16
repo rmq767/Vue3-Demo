@@ -127,9 +127,18 @@ export function bruteForceInBBox(
  */
 export function pointInRing(point: LonLat, ring: LonLat[]): boolean {
   // TODO: 按上面的步骤实现。现在先返回 false，画布上的点都会显示成「面外」。
-  void point;
-  void ring;
-  return false;
+  if (ring.length < 3) return false;
+  let count = 0;
+  for (let i = 0; i < ring.length; i++) {
+    const a = ring[i];
+    const b = ring[(i + 1) % ring.length];
+    if (a.lat > point.lat !== b.lat > point.lat) {
+      const xIntersect =
+        a.lon + ((point.lat - a.lat) / (b.lat - a.lat)) * (b.lon - a.lon);
+      if (xIntersect > point.lon) count++;
+    }
+  }
+  return count % 2 === 1;
 }
 
 /**
@@ -144,8 +153,12 @@ export function pointInRing(point: LonLat, ring: LonLat[]): boolean {
  */
 export function measureLineMeters(positions: LonLat[]): number {
   // TODO: 按上面的步骤实现。现在先返回 0。
-  void positions;
-  return 0;
+  if (positions.length < 2) return 0;
+  let length = 0;
+  for (let i = 0; i < positions.length - 1; i++) {
+    length += offsetMeters(positions[i], positions[i + 1]);
+  }
+  return length;
 }
 
 /**
@@ -175,8 +188,17 @@ export function measureLineMeters(positions: LonLat[]): number {
  */
 export function measureRingAreaKm2(ring: LonLat[]): number {
   // TODO: 按上面的步骤实现。现在先返回 0。
-  void ring;
-  return 0;
+  if (ring.length < 3) return 0;
+  const meanLat = ring.reduce((acc, cur) => acc + cur.lat, 0) / ring.length;
+  const meanLatRad = (meanLat * Math.PI) / 180;
+  const cosMeanLat = Math.cos(meanLatRad);
+  const x = ring.map((p) => p.lon * 111320 * cosMeanLat);
+  const y = ring.map((p) => p.lat * 111320);
+  let sum = 0;
+  for (let i = 0; i < ring.length; i++) {
+    sum += x[i] * y[(i + 1) % ring.length] - x[(i + 1) % ring.length] * y[i];
+  }
+  return Math.abs(sum / 2) / 1_000_000;
 }
 
 /**
@@ -204,10 +226,16 @@ export function createGridIndex(
   points: SpatialPoint[],
   cellSize: number,
 ): GridIndex {
-  // TODO: 按上面的步骤实现。现在先返回空索引，页面会显示 0 个格子。
-  void points;
-  void cellSize;
-  return { cellSize, cells: new Map() };
+  if (cellSize <= 0) return { cellSize, cells: new Map() };
+  const cells = new Map<string, SpatialPoint[]>();
+  for (const point of points) {
+    const cx = Math.floor(point.lon / cellSize);
+    const cy = Math.floor(point.lat / cellSize);
+    const key = `${cx}:${cy}`;
+    if (!cells.has(key)) cells.set(key, []);
+    cells.get(key)!.push(point);
+  }
+  return { cellSize, cells };
 }
 
 /**
@@ -229,7 +257,22 @@ export function createGridIndex(
  */
 export function queryBBox(index: GridIndex, bbox: BBox): SpatialPoint[] {
   // TODO: 按上面的步骤实现。现在先返回空数组，页面上的查询结果为空。
-  void index;
-  void bbox;
-  return [];
+  if (index.cellSize <= 0) return [];
+  const minCx = Math.floor(bbox.minLon / index.cellSize);
+  const maxCx = Math.floor(bbox.maxLon / index.cellSize);
+  const minCy = Math.floor(bbox.minLat / index.cellSize);
+  const maxCy = Math.floor(bbox.maxLat / index.cellSize);
+  const points = new Set<SpatialPoint>();
+  for (let cx = minCx; cx <= maxCx; cx++) {
+    for (let cy = minCy; cy <= maxCy; cy++) {
+      const key = `${cx}:${cy}`;
+      if (index.cells.has(key)) {
+        for (const point of index.cells.get(key)!) {
+          if (pointInBBox(point, bbox)) points.add(point);
+        }
+      }
+    }
+  }
+  return [...points];
 }
+

@@ -37,7 +37,11 @@
 <template>
   <div class="cs-page c05">
     <header class="cs-topbar">
-      <a class="cs-brand" href="#/GisCapstone" @click.prevent="go('/GisCapstone')">
+      <a
+        class="cs-brand"
+        href="#/GisCapstone"
+        @click.prevent="go('/GisCapstone')"
+      >
         <i />
         GisCapstone
       </a>
@@ -48,7 +52,9 @@
       </div>
       <nav class="cs-nav">
         <button type="button" @click="go('/GisCapstone')">总览</button>
-        <button type="button" @click="go('/GisCapstone/C04')">阶段 4 · 空间分析</button>
+        <button type="button" @click="go('/GisCapstone/C04')">
+          阶段 4 · 空间分析
+        </button>
         <button type="button" class="is-active">阶段 5 · 性能规模化</button>
       </nav>
     </header>
@@ -59,8 +65,9 @@
           <span class="c05-kicker">STAGE 05 · 模板</span>
           <h1>性能与规模化</h1>
           <p>
-            在真实 Cesium 地球上对比 Entity 与 PointPrimitiveCollection 两种点渲染方式，
-            用真实 rAF 帧间隔做性能验收；分块、LOD、帧统计由你的函数计算。
+            在真实 Cesium 地球上对比 Entity 与 PointPrimitiveCollection
+            两种点渲染方式， 用真实 rAF
+            帧间隔做性能验收；分块、LOD、帧统计由你的函数计算。
           </p>
         </div>
         <div class="c05-head-tags">
@@ -78,7 +85,9 @@
             <div class="cs-section-head">
               <div>
                 <h2>Cesium 点云性能视口</h2>
-                <p>同一批合成点集，两种渲染方式；帧耗时由浏览器 rAF 真实采样。</p>
+                <p>
+                  同一批合成点集，两种渲染方式；帧耗时由浏览器 rAF 真实采样。
+                </p>
               </div>
               <em>核心 5-2 / 5-4</em>
             </div>
@@ -116,15 +125,33 @@
             <div class="c05-controls c05-controls-second">
               <label>
                 chunkSize
-                <input v-model.number="chunkSize" type="number" min="10" max="5000" step="10" />
+                <input
+                  v-model.number="chunkSize"
+                  type="number"
+                  min="10"
+                  max="5000"
+                  step="10"
+                />
               </label>
               <label>
                 近阈值
-                <input v-model.number="nearThreshold" type="number" min="0.05" max="0.35" step="0.01" />
+                <input
+                  v-model.number="nearThreshold"
+                  type="number"
+                  min="0.05"
+                  max="0.35"
+                  step="0.01"
+                />
               </label>
               <label>
                 远阈值
-                <input v-model.number="farThreshold" type="number" min="0.15" max="0.55" step="0.01" />
+                <input
+                  v-model.number="farThreshold"
+                  type="number"
+                  min="0.15"
+                  max="0.55"
+                  step="0.01"
+                />
               </label>
               <span class="c05-sampling" :class="{ 'is-on': sampling }">
                 {{ sampling ? "帧采样中…" : "采样完成" }}
@@ -133,11 +160,18 @@
 
             <div class="c05-stage-wrap">
               <div ref="viewerHostRef" class="c05-cesium-host" />
-              <span class="c05-stage-tag">Cesium.Viewer · requestRenderMode=false（持续渲染测帧）</span>
-              <span class="c05-stage-mode">{{ mode === "entity" ? "Entity 模式" : "PointPrimitive 模式" }}</span>
+              <span class="c05-stage-tag"
+                >Cesium.Viewer · requestRenderMode=false（持续渲染测帧）</span
+              >
+              <span class="c05-stage-mode">{{
+                mode === "entity" ? "Entity 模式" : "PointPrimitive 模式"
+              }}</span>
             </div>
 
-            <p class="c05-scene-status" :class="{ 'is-warn': sceneStatus.includes('待实现') }">
+            <p
+              class="c05-scene-status"
+              :class="{ 'is-warn': sceneStatus.includes('待实现') }"
+            >
               {{ sceneStatus }}
             </p>
 
@@ -145,7 +179,9 @@
               <span><i style="background: #5fa8c9" />LOD0 近（≤ 近阈值）</span>
               <span><i style="background: #d6a24c" />LOD1 中（≤ 远阈值）</span>
               <span><i style="background: #4a6270" />LOD2 远</span>
-              <span class="c05-legend-note">Entity 模式统一蓝色，LOD 着色只在 PointPrimitive 模式生效</span>
+              <span class="c05-legend-note"
+                >Entity 模式统一蓝色，LOD 着色只在 PointPrimitive 模式生效</span
+              >
             </div>
           </section>
         </div>
@@ -156,7 +192,10 @@
             <div class="cs-section-head">
               <div>
                 <h2>真实帧耗时指标</h2>
-                <p>样本来自浏览器 rAF 帧间隔（连续采样 36 帧），统计口径由你的 summarizeFrameTimes 实现。</p>
+                <p>
+                  样本来自浏览器 rAF 帧间隔（连续采样 36 帧），统计口径由你的
+                  summarizeFrameTimes 实现。
+                </p>
               </div>
               <em>核心 5-1 / 5-3</em>
             </div>
@@ -211,7 +250,8 @@
             </div>
 
             <p class="c05-meta-note">
-              说明：浏览器后台标签页会暂停 rAF，测量时请保持页面在前台；FPS 还受显示器刷新率上限约束（常见 60Hz）。
+              说明：浏览器后台标签页会暂停 rAF，测量时请保持页面在前台；FPS
+              还受显示器刷新率上限约束（常见 60Hz）。
             </p>
           </section>
 
@@ -225,23 +265,40 @@
             <ul class="c05-notes">
               <li>
                 <strong>Cesium：Entity → Primitive</strong>
-                <span>大量静态点用 <code>PointPrimitiveCollection</code>；大量面 / 模型用 <code>Primitive</code> 合批或 3D Tiles。</span>
+                <span
+                  >大量静态点用 <code>PointPrimitiveCollection</code>；大量面 /
+                  模型用 <code>Primitive</code> 合批或 3D Tiles。</span
+                >
               </li>
               <li>
                 <strong>Three：InstancedMesh</strong>
-                <span>局部 Three 场景里同构物体用 <code>InstancedMesh</code>，每个实例可带位置 / 颜色 / 缩放属性。</span>
+                <span
+                  >局部 Three 场景里同构物体用
+                  <code>InstancedMesh</code>，每个实例可带位置 / 颜色 /
+                  缩放属性。</span
+                >
               </li>
               <li>
                 <strong>LOD + 视锥裁剪</strong>
-                <span>远处的物体降级成更小的点 / 低模，视锥外直接不画；阈值要按场景尺度标定。</span>
+                <span
+                  >远处的物体降级成更小的点 /
+                  低模，视锥外直接不画；阈值要按场景尺度标定。</span
+                >
               </li>
               <li>
                 <strong>重计算交给 Web Worker</strong>
-                <span>GeoJSON 解析、索引构建、坐标转换放 Worker，主线程只做渲染，避免长任务卡顿。</span>
+                <span
+                  >GeoJSON 解析、索引构建、坐标转换放
+                  Worker，主线程只做渲染，避免长任务卡顿。</span
+                >
               </li>
               <li>
                 <strong>用 P95 而不是只看平均值</strong>
-                <span>偶尔一次 100ms 的长帧，用户感受就是“卡了一下”；统计口径里要包含 p95 / max。</span>
+                <span
+                  >偶尔一次 100ms
+                  的长帧，用户感受就是“卡了一下”；统计口径里要包含 p95 /
+                  max。</span
+                >
               </li>
             </ul>
           </section>
@@ -250,19 +307,38 @@
             <div class="cs-section-head">
               <div>
                 <h2>你要补的核心函数</h2>
-                <p>前 3 个在 shared/performance.ts（可单测），第 4 个在 shared/performanceCesium.ts（浏览器实测）。</p>
+                <p>
+                  前 3 个在 shared/performance.ts（可单测），第 4 个在
+                  shared/performanceCesium.ts（浏览器实测）。
+                </p>
               </div>
               <em>4 个</em>
             </div>
             <ul class="c05-todos">
-              <li><code>splitIntoChunks(items, chunkSize)</code><span>按大小分块</span></li>
-              <li><code>assignLodLevel(distance, near, far)</code><span>距离 → LOD 级别</span></li>
-              <li><code>summarizeFrameTimes(samples)</code><span>avg / p95 / max</span></li>
-              <li><code>renderPointsWithPrimitives(viewer, ...)</code><span>Cesium 批量点渲染</span></li>
+              <li>
+                <code>splitIntoChunks(items, chunkSize)</code
+                ><span>按大小分块</span>
+              </li>
+              <li>
+                <code>assignLodLevel(distance, near, far)</code
+                ><span>距离 → LOD 级别</span>
+              </li>
+              <li>
+                <code>summarizeFrameTimes(samples)</code
+                ><span>avg / p95 / max</span>
+              </li>
+              <li>
+                <code>renderPointsWithPrimitives(viewer, ...)</code
+                ><span>Cesium 批量点渲染</span>
+              </li>
             </ul>
             <p class="c05-test-cmd">
-              单测：<code>npx vitest run src/views/GisCapstone/shared/performance.test.ts</code><br />
-              引擎验收：PointPrimitive 模式正常出点并按 LOD 着色，与 Entity 模式对比帧耗时。
+              单测：<code
+                >npx vitest run
+                src/views/GisCapstone/shared/performance.test.ts</code
+              ><br />
+              引擎验收：PointPrimitive 模式正常出点并按 LOD 着色，与 Entity
+              模式对比帧耗时。
             </p>
           </section>
         </div>
@@ -295,9 +371,9 @@ import {
 
 const router = useRouter();
 
-const COUNT_OPTIONS = [300, 1500, 3000];
+const COUNT_OPTIONS = [3000, 15000, 30000];
 
-const count = ref(300);
+const count = ref(3000);
 const mode = ref<"entity" | "primitive">("entity");
 const chunkSize = ref(200);
 const nearThreshold = ref(0.18);
@@ -324,7 +400,11 @@ const lodCounts = computed<[number, number, number]>(() => {
   const counts: [number, number, number] = [0, 0, 0];
   for (const p of points.value) {
     const distance = Math.hypot(p.x - 0.5, p.y - 0.5);
-    const level = assignLodLevel(distance, nearThreshold.value, farThreshold.value);
+    const level = assignLodLevel(
+      distance,
+      nearThreshold.value,
+      farThreshold.value,
+    );
     counts[level] += 1;
   }
   return counts;
@@ -419,9 +499,8 @@ function rebuildScene(): void {
   startSampling();
 }
 
-watch(
-  [viewerCtx, points, mode, nearThreshold, farThreshold],
-  () => rebuildScene(),
+watch([viewerCtx, points, mode, nearThreshold, farThreshold], () =>
+  rebuildScene(),
 );
 
 onBeforeUnmount(() => {
@@ -899,3 +978,4 @@ function go(path: string): void {
   }
 }
 </style>
+

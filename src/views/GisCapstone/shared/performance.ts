@@ -105,9 +105,13 @@ export function sampleFrameTimes(count: number, frames = 32): number[] {
  */
 export function splitIntoChunks<T>(items: T[], chunkSize: number): T[][] {
   // TODO: 按上面的步骤实现。现在先返回空数组，页面上的「分块数」会一直是 0。
-  void items;
-  void chunkSize;
-  return [];
+  if (chunkSize <= 0 || !Number.isInteger(chunkSize))
+    throw new Error("chunkSize must be a positive integer");
+  const chunks: T[][] = [];
+  for (let i = 0; i < items.length; i += chunkSize) {
+    chunks.push(items.slice(i, i + chunkSize));
+  }
+  return chunks;
 }
 
 /**
@@ -135,10 +139,10 @@ export function assignLodLevel(
   farThreshold: number,
 ): LodLevel {
   // TODO: 按上面的步骤实现。现在先固定返回 0，所有点都会显示成最近级别。
-  void distance;
-  void nearThreshold;
-  void farThreshold;
-  return 0;
+  if (distance <= 0) return 0;
+  if (distance <= nearThreshold) return 0;
+  if (distance <= farThreshold) return 1;
+  return 2;
 }
 
 /**
@@ -166,6 +170,13 @@ export function assignLodLevel(
  */
 export function summarizeFrameTimes(samples: number[]): FrameStats {
   // TODO: 按上面的步骤实现。现在先返回全 0，页面的指标卡会显示 0。
-  void samples;
-  return { avg: 0, p95: 0, max: 0, samples: 0 };
+  const n = samples.length;
+  if (n === 0) return { avg: 0, p95: 0, max: 0, samples: 0 };
+  const sorted = [...samples].sort((a, b) => a - b);
+  const avg = sorted.reduce((acc, cur) => acc + cur, 0) / n;
+  const index = Math.min(n - 1, Math.max(0, Math.ceil(0.95 * n) - 1));
+  const p95 = sorted[index];
+  const max = sorted[n - 1];
+  return { avg, p95, max, samples: n };
 }
+

@@ -12,20 +12,19 @@
  * 本页在真实 Cesium.Viewer 上完成这些事：
  *   - 多边形、点位、查询框都是 Cesium Entity；镜头由 Cesium 相机控制；
  *   - 点位颜色 / 高亮由你的 pointInRing、queryBBox 结果驱动；
- *   - 单击点位用 ctx.pickEntity 拾取；在地球上拖拽框选调用你的 screenRectToBBox；
+ *   - 单击点位用 ctx.pickEntity 拾取；拖拽/缩放由 Cesium 默认相机控制；
  *   - 周长、面积、面内数量、索引命中数全部来自你的函数。
  *
  * ============ 已给出（不用改） ============
- *   - 页面布局与样式、Cesium 视口、Entity 创建与样式同步、拾取与拖拽事件
+ *   - 页面布局与样式、Cesium 视口、Entity 创建与样式同步、点位拾取事件
  *   - shared/spatial.ts 里的示例数据、bboxOf、pointInBBox、bruteForceInBBox
  *
- * ============ 你要补（5 个纯函数 + 1 个 Cesium 接入函数） ============
+ * ============ 你要补（5 个纯函数） ============
  *   核心 4-1：pointInRing         点是否在多边形内（射线法）       shared/spatial.ts
  *   核心 4-2：measureLineMeters   折线长度（米）                   shared/spatial.ts
  *   核心 4-3：measureRingAreaKm2  多边形面积（平方公里）           shared/spatial.ts
  *   核心 4-4：createGridIndex     创建网格空间索引                 shared/spatial.ts
  *   核心 4-5：queryBBox           按矩形范围查询索引               shared/spatial.ts
- *   核心 4-6：screenRectToBBox    Cesium 屏幕矩形 → 经纬度 BBox   shared/spatialCesium.ts
  *
  * ============ 验收 ============
  *   1. 纯函数验收：把 shared/spatial.test.ts 的 describe.skip 改成 describe，运行：
@@ -34,7 +33,7 @@
  *      - 点位按面内（绿）/ 面外（灰）着色，P-01 在面内；
  *      - 周长约 27~29 km，面积约 30~40 km²（非 0 即可）；
  *      - 网格索引查询结果与暴力扫描的 id 集合一致；
- *      - 在 Cesium 地球上拖拽矩形，查询范围 / 命中点随你的 screenRectToBBox 更新；
+ *      - 拖拽 / 缩放由 Cesium 默认相机控制，单击点位可选中；
  *      - 单击点位能选中并在下方显示它的面内 / 查询命中状态。
  */
 <template>
@@ -62,7 +61,7 @@
           <span class="c04-kicker">STAGE 04 · 模板</span>
           <h1>空间分析与几何算法</h1>
           <p>
-            在真实 Cesium 地球上做点面判断、量算、网格空间索引与拖拽框选。
+            在真实 Cesium 地球上做点面判断、量算与网格空间索引。
             几何算法是纯函数（可单测），最后再通过 Cesium 的屏幕拾取把交互接回经纬度。
           </p>
         </div>
@@ -81,14 +80,14 @@
             <div class="cs-section-head">
               <div>
                 <h2>Cesium 分析视口</h2>
-                <p>多边形 / 点位 / 查询矩形都是 Cesium Entity；单击点位查看属性，在地球上拖拽可框选查询。</p>
+                <p>多边形 / 点位 / 查询矩形都是 Cesium Entity；单击点位查看属性，拖拽/滚轮控制相机。</p>
               </div>
-              <em>核心 4-1 / 4-4 / 4-5 / 4-6</em>
+              <em>核心 4-1 / 4-4 / 4-5</em>
             </div>
 
             <div class="c04-stage-wrap">
               <div ref="viewerHostRef" class="c04-cesium-host" />
-              <span class="c04-stage-tag">Cesium.Viewer · Entity 渲染 + 拾取 / 拖拽框选</span>
+              <span class="c04-stage-tag">Cesium.Viewer · Entity 渲染 + 点位拾取</span>
               <div class="c04-stage-actions">
                 <button type="button" @click="toggleImagery">
                   {{ showImagery ? "底图：ArcGIS 影像" : "底图：无" }}
@@ -105,8 +104,7 @@
             </div>
 
             <p class="c04-hint">
-              拖拽松手后会调用 <code>screenRectToBBox(viewer, start, end)</code> 把屏幕矩形换算成经纬度；
-              未实现时提示「待实现 screenRectToBBox」，查询框保持原值。
+              鼠标拖拽、滚轮缩放交给 Cesium 默认相机控制；单击点位可选中并查看属性。
             </p>
 
             <p v-if="selectedInfo" class="c04-selected">
@@ -176,9 +174,9 @@
             <div class="cs-section-head">
               <div>
                 <h2>网格索引查询</h2>
-                <p>查询范围可在 Cesium 地球上拖拽更新；索引结果会与暴力扫描对照。</p>
+                <p>调整查询范围后，索引结果会与暴力扫描对照。</p>
               </div>
-              <em>核心 4-4 / 4-5 / 4-6</em>
+              <em>核心 4-4 / 4-5</em>
             </div>
 
             <div class="c04-bbox-line">
@@ -220,9 +218,9 @@
             <div class="cs-section-head">
               <div>
                 <h2>你要补的核心函数</h2>
-                <p>前 5 个在 shared/spatial.ts（可单测），第 6 个在 shared/spatialCesium.ts（浏览器实测）。</p>
+                <p>全部在 shared/spatial.ts，可单测验收。</p>
               </div>
-              <em>6 个</em>
+              <em>5 个</em>
             </div>
             <ul class="c04-todos">
               <li><code>pointInRing(point, ring)</code><span>射线法点面判断</span></li>
@@ -230,11 +228,10 @@
               <li><code>measureRingAreaKm2(ring)</code><span>多边形面积（km²）</span></li>
               <li><code>createGridIndex(points, size)</code><span>建网格索引</span></li>
               <li><code>queryBBox(index, bbox)</code><span>按矩形查索引</span></li>
-              <li><code>screenRectToBBox(viewer, p1, p2)</code><span>Cesium 屏幕框 → 经纬度</span></li>
             </ul>
             <p class="c04-test-cmd">
               单测：<code>npx vitest run src/views/GisCapstone/shared/spatial.test.ts</code><br />
-              引擎验收：在 Cesium 地球上拖拽框选，查询范围与命中点同步刷新。
+              页面验收：单击点位可选中，拖拽 / 缩放由 Cesium 默认相机控制。
             </p>
           </section>
         </div>
@@ -264,8 +261,6 @@ import {
   queryBBox as queryGridBBox,
   type BBox,
 } from "./shared/spatial";
-import { screenRectToBBox } from "./shared/spatialCesium";
-
 const router = useRouter();
 
 /** 默认查询矩形：与示例数据同一片区域，便于先看到查询结果 */
@@ -279,7 +274,7 @@ const DEFAULT_QUERY_BBOX: BBox = {
 const queryBBox = ref<BBox>({ ...DEFAULT_QUERY_BBOX });
 const cellSize = ref(0.05);
 const selectedPointId = ref<string | null>(null);
-const queryMessage = ref("在地球上按住鼠标拖拽一个矩形，松手后会调用你的 screenRectToBBox 更新查询范围。");
+const queryMessage = ref("当前查询范围使用默认值，可点击「重置查询框」恢复。");
 
 /** 每个点是否在示例多边形内（核心 4-1） */
 const insideFlags = computed(() =>
@@ -316,10 +311,23 @@ const queryMatches = computed(() => {
   return a === b;
 });
 
-const queryBBoxText = computed(() => {
-  const b = queryBBox.value;
+/** 把 BBox 格式化成「minLon, minLat → maxLon, maxLat」 */
+function formatBBox(b: BBox): string {
   return `${b.minLon.toFixed(4)}, ${b.minLat.toFixed(4)} → ${b.maxLon.toFixed(4)}, ${b.maxLat.toFixed(4)}`;
-});
+}
+
+/** 把 BBox 转成查询矩形 polyline 的顶点（高度 60m，避免被面遮挡） */
+function bboxToPositions(b: BBox): Cesium.Cartesian3[] {
+  return Cesium.Cartesian3.fromDegreesArrayHeights([
+    b.minLon, b.minLat, 60,
+    b.maxLon, b.minLat, 60,
+    b.maxLon, b.maxLat, 60,
+    b.minLon, b.maxLat, 60,
+    b.minLon, b.minLat, 60,
+  ]);
+}
+
+const queryBBoxText = computed(() => formatBBox(queryBBox.value));
 
 const selectedInfo = computed(() => {
   const id = selectedPointId.value;
@@ -329,7 +337,7 @@ const selectedInfo = computed(() => {
   return { ...point, inQuery: queryIds.value.has(id) };
 });
 
-/* —— 已给出：真实 Cesium 视口 + Entity 渲染 + 拾取 / 拖拽框选 —— */
+/* —— 已给出：真实 Cesium 视口 + Entity 渲染 + 点位拾取 —— */
 const viewerHostRef = ref<HTMLDivElement>();
 const showImagery = ref(false);
 const viewerCtx = useCesiumViewer(viewerHostRef, {
@@ -365,18 +373,10 @@ function renderEntities(): void {
   });
 
   // 2) 查询矩形：用带虚线的 polyline 画在地球上方，避免被面遮挡
-  const q = queryBBox.value;
-  const rectPositions = Cesium.Cartesian3.fromDegreesArrayHeights([
-    q.minLon, q.minLat, 60,
-    q.maxLon, q.minLat, 60,
-    q.maxLon, q.maxLat, 60,
-    q.minLon, q.maxLat, 60,
-    q.minLon, q.minLat, 60,
-  ]);
   viewer.entities.add({
     id: "analysis:query-bbox",
     polyline: {
-      positions: rectPositions,
+      positions: bboxToPositions(queryBBox.value),
       width: 2.4,
       arcType: Cesium.ArcType.NONE,
       material: new Cesium.PolylineDashMaterialProperty({
@@ -421,44 +421,18 @@ function renderEntities(): void {
   ctx.requestRender();
 }
 
-/** 等 Cesium 就绪后绑定鼠标交互（已给出）：单击选点、拖拽框选 */
+/** 等 Cesium 就绪后绑定鼠标交互：单击拾取点位，拖拽/缩放交给 Cesium 默认相机控制 */
 watch(viewerCtx, (ctx) => {
   if (!ctx) return;
   handler?.destroy();
-  const viewer = ctx.viewer;
-  let dragStart: Cesium.Cartesian2 | null = null;
 
-  handler = new Cesium.ScreenSpaceEventHandler(viewer.scene.canvas);
+  handler = new Cesium.ScreenSpaceEventHandler(ctx.viewer.scene.canvas);
 
-  handler.setInputAction((down: Cesium.ScreenSpaceEventHandler.PositionedEvent) => {
-    dragStart = Cesium.Cartesian2.clone(down.position);
-  }, Cesium.ScreenSpaceEventType.LEFT_DOWN);
-
-  handler.setInputAction((up: Cesium.ScreenSpaceEventHandler.PositionedEvent) => {
-    const start = dragStart;
-    dragStart = null;
-    if (!start) return;
-    const end = Cesium.Cartesian2.clone(up.position);
-    const moved = Cesium.Cartesian2.distance(start, end);
-
-    if (moved < 8) {
-      // 位移很小 → 视为单击：用 Cesium pickEntity 拾取点位
-      const entity = ctx.pickEntity(up.position);
-      const rawId = typeof entity?.id === "string" ? entity.id : "";
-      selectedPointId.value = rawId.startsWith("pt:") ? rawId.slice(3) : null;
-      return;
-    }
-
-    // 拖拽 → 调用你的 screenRectToBBox 把屏幕矩形换成经纬度 BBox
-    const bbox = screenRectToBBox(viewer, start, end);
-    if (bbox) {
-      queryBBox.value = bbox;
-      queryMessage.value = `拖拽框选生效：${queryBBoxText.value}`;
-    } else {
-      queryMessage.value =
-        "拖拽框选返回 null：请先实现 screenRectToBBox（或框选到了天空区域）";
-    }
-  }, Cesium.ScreenSpaceEventType.LEFT_UP);
+  handler.setInputAction((click: Cesium.ScreenSpaceEventHandler.PositionedEvent) => {
+    const entity = ctx.pickEntity(click.position);
+    const rawId = typeof entity?.id === "string" ? entity.id : "";
+    selectedPointId.value = rawId.startsWith("pt:") ? rawId.slice(3) : null;
+  }, Cesium.ScreenSpaceEventType.LEFT_CLICK);
 
   renderEntities();
 });

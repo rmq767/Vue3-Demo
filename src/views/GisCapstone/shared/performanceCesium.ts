@@ -104,11 +104,24 @@ export function renderPointsWithPrimitives(
   nearThreshold: number,
   farThreshold: number,
 ): Cesium.PointPrimitiveCollection | null {
-  // TODO: 按上面的步骤实现。现在先返回 null，页面会提示「待实现 renderPointsWithPrimitives」。
-  void viewer;
-  void points;
-  void nearThreshold;
-  void farThreshold;
-  void assignLodLevel;
-  return null;
+  const collection = new Cesium.PointPrimitiveCollection();
+  for (const point of points) {
+    const { lon, lat } = normalizedToLonLat(point);
+    const position = Cesium.Cartesian3.fromDegrees(lon, lat, 40);
+    const distance = Math.hypot(point.x - 0.5, point.y - 0.5);
+    const level = assignLodLevel(distance, nearThreshold, farThreshold);
+    const pixelSize = level === 0 ? 6.5 : level === 1 ? 4.0 : 2.4;
+    const colorHex =
+      level === 0 ? "#5fa8c9" : level === 1 ? "#d6a24c" : "#4a6270";
+    collection.add({
+      position,
+      pixelSize,
+      color: Cesium.Color.fromCssColorString(colorHex).withAlpha(0.92),
+      disableDepthTestDistance: Number.POSITIVE_INFINITY,
+    });
+  }
+  viewer.scene.primitives.add(collection);
+  viewer.scene.requestRender();
+  return collection;
 }
+

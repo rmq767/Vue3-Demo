@@ -10,7 +10,7 @@ import {
   summarizeFrameTimes,
 } from "./performance";
 
-describe.skip("performance 性能与规模化（实现后去掉 .skip 验收）", () => {
+describe("performance 性能与规模化（实现后去掉 .skip 验收）", () => {
   it("按固定大小分块，最后一块可以不满", () => {
     expect(splitIntoChunks([1, 2, 3, 4, 5], 2)).toEqual([[1, 2], [3, 4], [5]]);
     expect(splitIntoChunks([], 3)).toEqual([]);
@@ -53,3 +53,4 @@ describe.skip("performance 性能与规模化（实现后去掉 .skip 验收）"
     expect(stats.max).toBe(16);
   });
 });
+

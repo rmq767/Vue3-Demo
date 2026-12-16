@@ -15,7 +15,7 @@ import {
   type SpatialPoint,
 } from "./spatial";
 
-describe.skip("spatial 空间分析与几何算法（实现后去掉 .skip 验收）", () => {
+describe("spatial 空间分析与几何算法（实现后去掉 .skip 验收）", () => {
   it("点在多边形内：中心在内，外部点在外", () => {
     const square = [
       { lon: 0, lat: 0 },
@@ -73,7 +73,12 @@ describe.skip("spatial 空间分析与几何算法（实现后去掉 .skip 验�
     const index = createGridIndex(SAMPLE_POINTS, 0.05);
     expect(index.cells.size).toBeGreaterThan(0);
 
-    const bbox = { minLon: 103.84, minLat: 31.02, maxLon: 103.9, maxLat: 31.06 };
+    const bbox = {
+      minLon: 103.84,
+      minLat: 31.02,
+      maxLon: 103.9,
+      maxLat: 31.06,
+    };
     const fromIndex = queryBBox(index, bbox);
     const brute = bruteForceInBBox(SAMPLE_POINTS, bbox);
 
@@ -89,9 +94,15 @@ describe.skip("spatial 空间分析与几何算法（实现后去掉 .skip 验�
       { id: "C", name: "C", lon: 103.95, lat: 31.09 },
     ];
     const index = createGridIndex(points, 0.05);
-    const tiny = { minLon: 103.839, minLat: 31.019, maxLon: 103.841, maxLat: 31.021 };
+    const tiny = {
+      minLon: 103.839,
+      minLat: 31.019,
+      maxLon: 103.841,
+      maxLat: 31.021,
+    };
     expect(queryBBox(index, tiny).map((p) => p.id)).toEqual(["A"]);
     const outside = { minLon: 100, minLat: 20, maxLon: 101, maxLat: 21 };
     expect(queryBBox(index, outside)).toEqual([]);
   });
 });
+
