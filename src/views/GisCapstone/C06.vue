@@ -8,28 +8,31 @@
  *   2. 出问题怎么降级？不是白屏，而是按优先级关掉非核心能力，让数据仍然可读；
  *   3. 什么时候算“可以交付”？把检查项收成一道确定性的质量门禁（必选项阻塞、可选项警告）。
  *
- * 本页是工程化看板：
- *   - 左侧降级模拟器：切开关，看你的 resolveDegradePlan 给出什么方案；
+ * 本页是工程化看板 + 真实 Cesium 场景：
+ *   - 左侧「真实 Cesium 降级效果」：你的 applyDegradePlan 会把影像 / 分辨率 / 动画 / 地球显隐
+ *     真正作用在 Cesium.Viewer 上，开关切换立刻肉眼可见；
+ *   - 降级模拟器：切开关，看你的 resolveDegradePlan 给出什么方案；
  *   - 错误归类列表：调 classifyRenderError 把异常文本归到五类之一；
  *   - 右侧质量门禁：勾选检查项，看 buildQualityGate 如何汇总阻塞项与警告项。
  *
  * ============ 已给出（不用改） ============
- *   - 页面布局与样式、模拟器交互、样例异常与检查项数据
+ *   - 页面布局与样式、真实 Cesium 视口（ArcGIS 影像）、模拟器交互、样例异常与检查项数据
  *
- * ============ 你要补（3 个核心函数，都在 shared/engineering.ts） ============
- *   核心 6-1：classifyRenderError  异常文本 → 五类渲染错误之一
- *   核心 6-2：resolveDegradePlan   运行环境 → 降级计划
- *   核心 6-3：buildQualityGate     检查项 → 阻塞项 / 警告项 / 是否通过
+ * ============ 你要补（3 个纯函数 + 1 个 Cesium 接入函数） ============
+ *   核心 6-1：classifyRenderError  异常文本 → 五类渲染错误之一        shared/engineering.ts
+ *   核心 6-2：resolveDegradePlan   运行环境 → 降级计划               shared/engineering.ts
+ *   核心 6-3：buildQualityGate     检查项 → 阻塞项 / 警告项 / 是否通过 shared/engineering.ts
+ *   核心 6-4：applyDegradePlan     把计划作用到 Cesium.Viewer        shared/engineeringCesium.ts
  *
  * ============ 验收 ============
- *   实现后把 shared/engineering.test.ts 的 describe.skip 改成 describe，运行：
- *     npx vitest run src/views/GisCapstone/shared/engineering.test.ts
- *   页面验收：
- *   1. 取消「WebGL2 支持」→ 模式变为 fallback，底图 / 动画全关；
- *   2. 取消「底图可达」→ degraded，底图关闭但动画仍开；
- *   3. 勾选「内存压力高」→ pixelRatioCap 变 1、动画关闭；
- *   4. 异常列表能正确识别 CONTEXT_LOST / WEBGL_UNAVAILABLE / IMAGERY_FAILED / MODEL_FAILED；
- *   5. 取消任一必选项 → 门禁不通过并列出阻塞项；只取消可选项 → 仍通过但有警告。
+ *   1. 纯函数验收：把 shared/engineering.test.ts 的 describe.skip 改成 describe，运行：
+ *        npx vitest run src/views/GisCapstone/shared/engineering.test.ts
+ *   2. 页面验收：
+ *      - 取消「WebGL2 支持」→ fallback，Cesium 地球隐藏并出现静态降级蒙层；
+ *      - 取消「底图可达」→ degraded，影像图层隐藏但仍可读；
+ *      - 勾选「内存压力高」→ resolutionScale 变 1.5（画面略糊）、动画关闭；
+ *      - 异常列表能正确识别 CONTEXT_LOST / WEBGL_UNAVAILABLE / IMAGERY_FAILED / MODEL_FAILED；
+ *      - 取消任一必选项 → 门禁不通过并列出阻塞项；只取消可选项 → 仍通过但有警告。
  */
 <template>
   <div class="cs-page c06">
@@ -57,11 +60,12 @@
           <h1>工程化交付</h1>
           <p>
             错误归一、降级策略、质量门禁——把「能跑」变成「能稳定交付」。
-            三个核心函数都在 shared/engineering.ts，看板交互已经接好。
+            策略函数是纯函数（可单测），最后再把降级计划真正作用到真实 Cesium.Viewer 上。
           </p>
         </div>
         <div class="c06-head-tags">
           <span class="cs-tag is-warning">模板待实现</span>
+          <span class="cs-tag is-primary">Cesium.Viewer</span>
           <span class="cs-tag">错误归一</span>
           <span class="cs-tag">降级策略</span>
           <span class="cs-tag">质量门禁</span>
@@ -69,8 +73,35 @@
       </section>
 
       <div class="c06-grid">
-        <!-- 左列：降级模拟器 + 错误归类 -->
+        <!-- 左列：真实 Cesium 降级效果 + 降级模拟器 + 错误归类 -->
         <div class="c06-col">
+          <section class="cs-card c06-card">
+            <div class="cs-section-head">
+              <div>
+                <h2>真实 Cesium 降级效果</h2>
+                <p>下方开关变化会调用你的 applyDegradePlan，真正控制 Cesium 的影像、分辨率、动画与地球显隐。</p>
+              </div>
+              <em>核心 6-4</em>
+            </div>
+
+            <div class="c06-stage-wrap">
+              <div ref="viewerHostRef" class="c06-cesium-host" />
+              <span class="c06-stage-tag">Cesium.Viewer · ArcGIS 影像底图</span>
+              <span class="c06-stage-mode" :class="`is-${plan.mode}`">{{ modeLabel }}</span>
+              <div v-if="plan.mode === 'fallback'" class="c06-fallback-mask">
+                <strong>静态降级视图</strong>
+                <span>WebGL2 不可用：隐藏 Cesium 地球，保留数据层与静态展示</span>
+              </div>
+            </div>
+
+            <p class="c06-stage-note">
+              当前计划：影像 {{ plan.useImagery ? "启用" : "关闭" }} ·
+              resolutionScale = {{ plan.pixelRatioCap >= 2 ? 1 : 1.5 }} ·
+              动画 {{ plan.enableAnimation ? "启用" : "关闭" }} ·
+              地球 {{ plan.mode === "fallback" ? "隐藏" : "显示" }}
+            </p>
+          </section>
+
           <section class="cs-card c06-card">
             <div class="cs-section-head">
               <div>
@@ -219,17 +250,19 @@
             <div class="cs-section-head">
               <div>
                 <h2>你要补的核心函数</h2>
-                <p>全部在 shared/engineering.ts，每个 TODO 上方都有规则与验收。</p>
+                <p>前 3 个在 shared/engineering.ts（可单测），第 4 个在 shared/engineeringCesium.ts（浏览器实测）。</p>
               </div>
-              <em>3 个</em>
+              <em>4 个</em>
             </div>
             <ul class="c06-todos">
               <li><code>classifyRenderError(error)</code><span>异常 → 错误枚举</span></li>
               <li><code>resolveDegradePlan(context)</code><span>环境 → 降级计划</span></li>
               <li><code>buildQualityGate(checks)</code><span>检查项 → 门禁结果</span></li>
+              <li><code>applyDegradePlan(ctx, plan)</code><span>计划 → 作用于 Cesium</span></li>
             </ul>
             <p class="c06-test-cmd">
-              验收：<code>npx vitest run src/views/GisCapstone/shared/engineering.test.ts</code>
+              单测：<code>npx vitest run src/views/GisCapstone/shared/engineering.test.ts</code><br />
+              引擎验收：切换开关，Cesium 影像 / 分辨率 / 地球显隐应真实变化。
             </p>
           </section>
         </div>
@@ -244,8 +277,9 @@
 </template>
 
 <script setup lang="ts">
-import { computed, reactive, ref } from "vue";
+import { computed, reactive, ref, watch } from "vue";
 import { useRouter } from "vue-router";
+import { useCesiumViewer } from "@/hooks/gis/useCesiumViewer";
 import {
   buildQualityGate,
   classifyRenderError,
@@ -255,6 +289,7 @@ import {
   type QualityGateCheck,
   type RenderErrorCode,
 } from "./shared/engineering";
+import { applyDegradePlan } from "./shared/engineeringCesium";
 
 const router = useRouter();
 
@@ -331,6 +366,22 @@ const gateChecks = reactive<QualityGateCheck[]>([
 ]);
 
 const gate = computed(() => buildQualityGate(gateChecks));
+
+/* —— 已给出：真实 Cesium 视口，用来验证 applyDegradePlan 的效果 —— */
+const viewerHostRef = ref<HTMLDivElement>();
+const viewerCtx = useCesiumViewer(viewerHostRef, {
+  basemap: "arcgis-imagery",
+  baseColor: "#08141b",
+  requestRender: true,
+  view: { lon: 103.905, lat: 31.045, height: 36000, pitch: -68, southOffset: 0.125 },
+});
+
+// 环境条件 → 你的 resolveDegradePlan 产出计划 → 你的 applyDegradePlan 作用到 Cesium
+watch([viewerCtx, plan], () => {
+  const ctx = viewerCtx.value;
+  if (!ctx) return;
+  applyDegradePlan(ctx, plan.value);
+});
 
 function go(path: string): void {
   router.push(path);
@@ -415,6 +466,98 @@ function go(path: string): void {
       font-size: 11px;
     }
   }
+}
+
+.c06-stage-wrap {
+  position: relative;
+  height: 360px;
+  border-radius: 8px;
+  border: 1px solid #263a45;
+  overflow: hidden;
+  background: #08141b;
+}
+
+.c06-cesium-host {
+  position: absolute;
+  inset: 0;
+}
+
+.c06-cesium-host :deep(.cesium-viewer-bottom) {
+  display: none;
+}
+
+.c06-stage-tag,
+.c06-stage-mode {
+  position: absolute;
+  z-index: 2;
+  padding: 3px 8px;
+  border-radius: 4px;
+  background: rgba(10, 26, 34, 0.82);
+  border: 1px solid rgba(95, 168, 201, 0.32);
+  color: #8fd0ec;
+  font-size: 10px;
+  pointer-events: none;
+}
+
+.c06-stage-tag {
+  left: 10px;
+  top: 10px;
+}
+
+.c06-stage-mode {
+  right: 10px;
+  top: 10px;
+  font-weight: 600;
+
+  &.is-full {
+    color: #63b98a;
+    border-color: rgba(99, 185, 138, 0.4);
+  }
+
+  &.is-degraded {
+    color: #ffd166;
+    border-color: rgba(255, 209, 102, 0.4);
+  }
+
+  &.is-fallback {
+    color: #ff9f43;
+    border-color: rgba(255, 159, 67, 0.45);
+  }
+}
+
+.c06-fallback-mask {
+  position: absolute;
+  z-index: 3;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 20px;
+  background: rgba(8, 20, 27, 0.92);
+  text-align: center;
+
+  strong {
+    font-size: 14px;
+    font-weight: 600;
+    color: #ffd166;
+  }
+
+  span {
+    max-width: 360px;
+    font-size: 10px;
+    line-height: 1.7;
+    color: #a7b7c0;
+  }
+}
+
+.c06-stage-note {
+  margin: 10px 0 0;
+  font-size: 10px;
+  line-height: 1.6;
+  color: var(--text-2);
+  font-variant-numeric: tabular-nums;
 }
 
 .c06-switches {

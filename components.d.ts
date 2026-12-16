@@ -79,7 +79,6 @@ declare module 'vue' {
     SearchFilter: typeof import('./src/components/SearchFilter/index.vue')['default']
     ShowTable: typeof import('./src/components/ShowTable/index.vue')['default']
     Sign: typeof import('./src/components/Gis/sign.vue')['default']
-    TileGridView: typeof import('./src/components/GisCapstone/TileGridView.vue')['default']
     TourBar: typeof import('./src/components/GisPro/ui/TourBar.vue')['default']
     Tree: typeof import('./src/components/Editor/components/tree.vue')['default']
     VxeTableCom: typeof import('./src/components/VxeTableCom/index.vue')['default']

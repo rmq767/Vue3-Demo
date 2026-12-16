@@ -7,31 +7,35 @@
  *   - 点在不在多边形里？（射线法）
  *   - 这条线多长、这块面多大？（米制量算）
  *   - 上万个点里，怎么快速找到某个矩形范围内的点？（网格空间索引）
+ *   - 鼠标在 Cesium 地球上拖出的矩形，怎么换算成经纬度查询框？（Cesium 屏幕拾取）
  *
- * 本页把示例多边形与点画在 Canvas 2D 上，结果全部由你实现的纯函数驱动：
- *   - 画布与列表里的「面内 / 面外」来自 pointInRing；
- *   - 周长 / 面积来自 measureLineMeters / measureRingAreaKm2；
- *   - 网格格子数、查询结果来自 createGridIndex / queryBBox。
+ * 本页在真实 Cesium.Viewer 上完成这些事：
+ *   - 多边形、点位、查询框都是 Cesium Entity；镜头由 Cesium 相机控制；
+ *   - 点位颜色 / 高亮由你的 pointInRing、queryBBox 结果驱动；
+ *   - 单击点位用 ctx.pickEntity 拾取；在地球上拖拽框选调用你的 screenRectToBBox；
+ *   - 周长、面积、面内数量、索引命中数全部来自你的函数。
  *
  * ============ 已给出（不用改） ============
- *   - 页面布局与样式、Canvas 绘制与交互
+ *   - 页面布局与样式、Cesium 视口、Entity 创建与样式同步、拾取与拖拽事件
  *   - shared/spatial.ts 里的示例数据、bboxOf、pointInBBox、bruteForceInBBox
  *
- * ============ 你要补（5 个核心函数，都在 shared/spatial.ts） ============
- *   核心 4-1：pointInRing         点是否在多边形内（射线法）
- *   核心 4-2：measureLineMeters   折线长度（米）
- *   核心 4-3：measureRingAreaKm2  多边形面积（平方公里）
- *   核心 4-4：createGridIndex     创建网格空间索引
- *   核心 4-5：queryBBox           按矩形范围查询索引
+ * ============ 你要补（5 个纯函数 + 1 个 Cesium 接入函数） ============
+ *   核心 4-1：pointInRing         点是否在多边形内（射线法）       shared/spatial.ts
+ *   核心 4-2：measureLineMeters   折线长度（米）                   shared/spatial.ts
+ *   核心 4-3：measureRingAreaKm2  多边形面积（平方公里）           shared/spatial.ts
+ *   核心 4-4：createGridIndex     创建网格空间索引                 shared/spatial.ts
+ *   核心 4-5：queryBBox           按矩形范围查询索引               shared/spatial.ts
+ *   核心 4-6：screenRectToBBox    Cesium 屏幕矩形 → 经纬度 BBox   shared/spatialCesium.ts
  *
  * ============ 验收 ============
- *   实现后把 shared/spatial.test.ts 的 describe.skip 改成 describe，运行：
- *     npx vitest run src/views/GisCapstone/shared/spatial.test.ts
- *   页面验收：
- *   1. 点被分成面内（绿）与面外（灰），P-01 在面内；
- *   2. 周长约 27~29 km，面积约 30~40 km²（以实际坐标为准，非 0 即可）；
- *   3. 网格索引查询结果与暴力扫描的 id 集合一致；
- *   4. 修改网格边长，格子数会跟着变化。
+ *   1. 纯函数验收：把 shared/spatial.test.ts 的 describe.skip 改成 describe，运行：
+ *        npx vitest run src/views/GisCapstone/shared/spatial.test.ts
+ *   2. 页面验收：
+ *      - 点位按面内（绿）/ 面外（灰）着色，P-01 在面内；
+ *      - 周长约 27~29 km，面积约 30~40 km²（非 0 即可）；
+ *      - 网格索引查询结果与暴力扫描的 id 集合一致；
+ *      - 在 Cesium 地球上拖拽矩形，查询范围 / 命中点随你的 screenRectToBBox 更新；
+ *      - 单击点位能选中并在下方显示它的面内 / 查询命中状态。
  */
 <template>
   <div class="cs-page c04">
@@ -58,41 +62,60 @@
           <span class="c04-kicker">STAGE 04 · 模板</span>
           <h1>空间分析与几何算法</h1>
           <p>
-            点面关系、长度面积量算、网格空间索引——全部是纯函数，不依赖引擎。
-            画布与列表已经接好，等你实现 shared/spatial.ts 里的 5 个核心函数。
+            在真实 Cesium 地球上做点面判断、量算、网格空间索引与拖拽框选。
+            几何算法是纯函数（可单测），最后再通过 Cesium 的屏幕拾取把交互接回经纬度。
           </p>
         </div>
         <div class="c04-head-tags">
           <span class="cs-tag is-warning">模板待实现</span>
-          <span class="cs-tag">射线法</span>
-          <span class="cs-tag">米制量算</span>
+          <span class="cs-tag is-primary">Cesium.Viewer</span>
+          <span class="cs-tag">Entity + 拾取</span>
           <span class="cs-tag">网格空间索引</span>
         </div>
       </section>
 
       <div class="c04-grid">
-        <!-- 左列：画布 + 量算 -->
+        <!-- 左列：Cesium 视口 + 量算 -->
         <div class="c04-col">
           <section class="cs-card c04-card">
             <div class="cs-section-head">
               <div>
-                <h2>点面关系与查询范围</h2>
-                <p>绿色 = 面内，灰色 = 面外；橙色虚框是查询矩形，带金环的点 = 网格索引命中。</p>
+                <h2>Cesium 分析视口</h2>
+                <p>多边形 / 点位 / 查询矩形都是 Cesium Entity；单击点位查看属性，在地球上拖拽可框选查询。</p>
               </div>
-              <em>核心 4-1 / 4-4 / 4-5</em>
+              <em>核心 4-1 / 4-4 / 4-5 / 4-6</em>
             </div>
 
-            <div ref="canvasHost" class="c04-canvas-host">
-              <canvas ref="canvasRef" />
+            <div class="c04-stage-wrap">
+              <div ref="viewerHostRef" class="c04-cesium-host" />
+              <span class="c04-stage-tag">Cesium.Viewer · Entity 渲染 + 拾取 / 拖拽框选</span>
+              <div class="c04-stage-actions">
+                <button type="button" @click="toggleImagery">
+                  {{ showImagery ? "底图：ArcGIS 影像" : "底图：无" }}
+                </button>
+                <button type="button" @click="resetQueryBox">重置查询框</button>
+              </div>
             </div>
 
             <div class="c04-legend">
               <span><i class="is-in" />面内点</span>
               <span><i class="is-out" />面外点</span>
-              <span><i class="is-hit" />查询命中</span>
-              <span><i class="is-bbox" />查询矩形</span>
-              <span><i class="is-grid" />索引网格</span>
+              <span><i class="is-hit" />查询命中 / 选中</span>
+              <span><i class="is-bbox" />查询矩形（Cesium polyline）</span>
             </div>
+
+            <p class="c04-hint">
+              拖拽松手后会调用 <code>screenRectToBBox(viewer, start, end)</code> 把屏幕矩形换算成经纬度；
+              未实现时提示「待实现 screenRectToBBox」，查询框保持原值。
+            </p>
+
+            <p v-if="selectedInfo" class="c04-selected">
+              已选中 <strong>{{ selectedInfo.id }}</strong>（{{ selectedInfo.name }}）：
+              <span :class="selectedInfo.inside ? 'is-in' : 'is-out'">
+                {{ selectedInfo.inside ? "位于多边形内" : "位于多边形外" }}
+              </span>
+              · {{ selectedInfo.inQuery ? "在当前查询框内" : "不在当前查询框内" }}
+            </p>
           </section>
 
           <section class="cs-card c04-card">
@@ -127,12 +150,17 @@
             <div class="cs-section-head">
               <div>
                 <h2>点面关系列表</h2>
-                <p>每个点都会调用一次 pointInRing(point, SAMPLE_POLYGON)。</p>
+                <p>每个点都会调用一次 pointInRing(point, SAMPLE_POLYGON)。点一行可定位到 Cesium 点位。</p>
               </div>
               <em>{{ insidePoints.length }} 个在面内</em>
             </div>
             <ul class="c04-points">
-              <li v-for="item in insideFlags" :key="item.id">
+              <li
+                v-for="item in insideFlags"
+                :key="item.id"
+                :class="{ 'is-selected': selectedPointId === item.id }"
+                @click="focusPoint(item.id)"
+              >
                 <div>
                   <strong>{{ item.id }}</strong>
                   <small>{{ item.name }} · {{ item.lon.toFixed(3) }}, {{ item.lat.toFixed(3) }}</small>
@@ -148,10 +176,16 @@
             <div class="cs-section-head">
               <div>
                 <h2>网格索引查询</h2>
-                <p>示例查询矩形：经度 103.85 ~ 103.90，纬度 31.03 ~ 31.07。</p>
+                <p>查询范围可在 Cesium 地球上拖拽更新；索引结果会与暴力扫描对照。</p>
               </div>
-              <em>核心 4-4 / 4-5</em>
+              <em>核心 4-4 / 4-5 / 4-6</em>
             </div>
+
+            <div class="c04-bbox-line">
+              <span>当前查询范围（经纬度）</span>
+              <strong>{{ queryBBoxText }}</strong>
+            </div>
+            <p class="c04-drag-msg">{{ queryMessage }}</p>
 
             <div class="c04-cell-row">
               <label>
@@ -186,9 +220,9 @@
             <div class="cs-section-head">
               <div>
                 <h2>你要补的核心函数</h2>
-                <p>全部在 shared/spatial.ts，每个 TODO 上方都有步骤与验收。</p>
+                <p>前 5 个在 shared/spatial.ts（可单测），第 6 个在 shared/spatialCesium.ts（浏览器实测）。</p>
               </div>
-              <em>5 个</em>
+              <em>6 个</em>
             </div>
             <ul class="c04-todos">
               <li><code>pointInRing(point, ring)</code><span>射线法点面判断</span></li>
@@ -196,9 +230,11 @@
               <li><code>measureRingAreaKm2(ring)</code><span>多边形面积（km²）</span></li>
               <li><code>createGridIndex(points, size)</code><span>建网格索引</span></li>
               <li><code>queryBBox(index, bbox)</code><span>按矩形查索引</span></li>
+              <li><code>screenRectToBBox(viewer, p1, p2)</code><span>Cesium 屏幕框 → 经纬度</span></li>
             </ul>
             <p class="c04-test-cmd">
-              验收：<code>npx vitest run src/views/GisCapstone/shared/spatial.test.ts</code>
+              单测：<code>npx vitest run src/views/GisCapstone/shared/spatial.test.ts</code><br />
+              引擎验收：在 Cesium 地球上拖拽框选，查询范围与命中点同步刷新。
             </p>
           </section>
         </div>
@@ -213,33 +249,37 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue";
+import { computed, onBeforeUnmount, ref, watch } from "vue";
 import { useRouter } from "vue-router";
+import * as Cesium from "cesium";
+import { useCesiumViewer } from "@/hooks/gis/useCesiumViewer";
 import {
   SAMPLE_POINTS,
   SAMPLE_POLYGON,
-  bboxOf,
   bruteForceInBBox,
   createGridIndex,
   measureLineMeters,
   measureRingAreaKm2,
   pointInRing,
-  queryBBox,
+  queryBBox as queryGridBBox,
   type BBox,
 } from "./shared/spatial";
+import { screenRectToBBox } from "./shared/spatialCesium";
 
 const router = useRouter();
 
-/** 查询矩形（固定示例值，便于观察索引结果与暴力扫描对照） */
-const QUERY_BBOX: BBox = {
+/** 默认查询矩形：与示例数据同一片区域，便于先看到查询结果 */
+const DEFAULT_QUERY_BBOX: BBox = {
   minLon: 103.85,
   minLat: 31.03,
   maxLon: 103.9,
   maxLat: 31.07,
 };
 
-/** 网格边长（度），用户可调，观察占用格子数变化 */
+const queryBBox = ref<BBox>({ ...DEFAULT_QUERY_BBOX });
 const cellSize = ref(0.05);
+const selectedPointId = ref<string | null>(null);
+const queryMessage = ref("在地球上按住鼠标拖拽一个矩形，松手后会调用你的 screenRectToBBox 更新查询范围。");
 
 /** 每个点是否在示例多边形内（核心 4-1） */
 const insideFlags = computed(() =>
@@ -260,172 +300,209 @@ const areaKm2 = computed(() => measureRingAreaKm2(SAMPLE_POLYGON));
 
 /** 网格索引与查询结果（核心 4-4 / 4-5） */
 const gridIndex = computed(() => createGridIndex(SAMPLE_POINTS, cellSize.value));
-const queryResult = computed(() => queryBBox(gridIndex.value, QUERY_BBOX));
-const bruteResult = bruteForceInBBox(SAMPLE_POINTS, QUERY_BBOX);
+const queryResult = computed(() => queryGridBBox(gridIndex.value, queryBBox.value));
+const bruteResult = computed(() => bruteForceInBBox(SAMPLE_POINTS, queryBBox.value));
 
+const queryIds = computed(() => new Set(queryResult.value.map((p) => p.id)));
 const queryIdsText = computed(
   () => queryResult.value.map((p) => p.id).join("、") || "无",
 );
 const bruteIdsText = computed(
-  () => bruteResult.map((p) => p.id).join("、") || "无",
+  () => bruteResult.value.map((p) => p.id).join("、") || "无",
 );
 const queryMatches = computed(() => {
   const a = queryResult.value.map((p) => p.id).sort().join(",");
-  const b = bruteResult.map((p) => p.id).sort().join(",");
+  const b = bruteResult.value.map((p) => p.id).sort().join(",");
   return a === b;
 });
 
-/* —— Canvas 2D 绘制（已给出，不需要修改） —— */
-const canvasRef = ref<HTMLCanvasElement>();
-const canvasHost = ref<HTMLDivElement>();
-let resizeObserver: ResizeObserver | null = null;
-
-function draw(): void {
-  const canvas = canvasRef.value;
-  const host = canvasHost.value;
-  if (!canvas || !host) return;
-
-  const dpr = Math.min(window.devicePixelRatio || 1, 2);
-  const width = host.clientWidth || 1;
-  const height = host.clientHeight || 1;
-  canvas.width = Math.round(width * dpr);
-  canvas.height = Math.round(height * dpr);
-  canvas.style.width = `${width}px`;
-  canvas.style.height = `${height}px`;
-
-  const ctx = canvas.getContext("2d");
-  if (!ctx) return;
-  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-
-  ctx.fillStyle = "#f7fafb";
-  ctx.fillRect(0, 0, width, height);
-
-  // 坐标范围：多边形 + 点 + 查询框，留出边距
-  const box = bboxOf([...SAMPLE_POLYGON, ...SAMPLE_POINTS]);
-  const minLon = Math.min(box.minLon, QUERY_BBOX.minLon);
-  const maxLon = Math.max(box.maxLon, QUERY_BBOX.maxLon);
-  const minLat = Math.min(box.minLat, QUERY_BBOX.minLat);
-  const maxLat = Math.max(box.maxLat, QUERY_BBOX.maxLat);
-  const padLon = (maxLon - minLon) * 0.12;
-  const padLat = (maxLat - minLat) * 0.16;
-  const lon0 = minLon - padLon;
-  const lon1 = maxLon + padLon;
-  const lat0 = minLat - padLat;
-  const lat1 = maxLat + padLat;
-
-  /** 经纬度 → 画布像素（y 轴翻转，北在上） */
-  const px = (lon: number, lat: number): [number, number] => [
-    ((lon - lon0) / (lon1 - lon0)) * width,
-    height - ((lat - lat0) / (lat1 - lat0)) * height,
-  ];
-
-  // 1) 索引网格（浅灰细线）
-  const size = cellSize.value;
-  if (size > 0 && Number.isFinite(size)) {
-    ctx.strokeStyle = "#e4ecef";
-    ctx.lineWidth = 1;
-    const startLon = Math.floor(lon0 / size) * size;
-    for (let lon = startLon; lon <= lon1; lon += size) {
-      const [x] = px(lon, lat0);
-      ctx.beginPath();
-      ctx.moveTo(x, 0);
-      ctx.lineTo(x, height);
-      ctx.stroke();
-    }
-    const startLat = Math.floor(lat0 / size) * size;
-    for (let lat = startLat; lat <= lat1; lat += size) {
-      const [, y] = px(lon0, lat);
-      ctx.beginPath();
-      ctx.moveTo(0, y);
-      ctx.lineTo(width, y);
-      ctx.stroke();
-    }
-  }
-
-  // 2) 查询矩形（橙色虚线）
-  const [bx1, by1] = px(QUERY_BBOX.minLon, QUERY_BBOX.maxLat);
-  const [bx2, by2] = px(QUERY_BBOX.maxLon, QUERY_BBOX.minLat);
-  ctx.save();
-  ctx.setLineDash([6, 4]);
-  ctx.strokeStyle = "#a96500";
-  ctx.lineWidth = 1.5;
-  ctx.strokeRect(bx1, by1, bx2 - bx1, by2 - by1);
-  ctx.restore();
-
-  // 3) 示例多边形
-  ctx.beginPath();
-  SAMPLE_POLYGON.forEach((p, index) => {
-    const [x, y] = px(p.lon, p.lat);
-    if (index === 0) ctx.moveTo(x, y);
-    else ctx.lineTo(x, y);
-  });
-  ctx.closePath();
-  ctx.fillStyle = "rgba(11, 110, 153, 0.12)";
-  ctx.fill();
-  ctx.strokeStyle = "#0b6e99";
-  ctx.lineWidth = 2;
-  ctx.stroke();
-
-  // 4) 点位：面内绿色 / 面外灰色；查询命中加金色圆环
-  const insideMap = new Map(insideFlags.value.map((p) => [p.id, p.inside]));
-  const hitSet = new Set(queryResult.value.map((p) => p.id));
-  for (const point of SAMPLE_POINTS) {
-    const [x, y] = px(point.lon, point.lat);
-    const isInside = insideMap.get(point.id) ?? false;
-    const hit = hitSet.has(point.id);
-
-    ctx.beginPath();
-    ctx.arc(x, y, hit ? 6.5 : 5.5, 0, Math.PI * 2);
-    ctx.fillStyle = isInside ? "#2e7d32" : "#8a9aa3";
-    ctx.fill();
-    ctx.strokeStyle = "#ffffff";
-    ctx.lineWidth = 1.5;
-    ctx.stroke();
-
-    if (hit) {
-      ctx.beginPath();
-      ctx.arc(x, y, 10.5, 0, Math.PI * 2);
-      ctx.strokeStyle = "#a96500";
-      ctx.lineWidth = 1.5;
-      ctx.stroke();
-    }
-
-    ctx.fillStyle = "#4e606b";
-    ctx.font = "9px 'Microsoft YaHei', sans-serif";
-    ctx.textAlign = "left";
-    ctx.textBaseline = "middle";
-    ctx.fillText(point.id, x + 12, y);
-  }
-
-  ctx.fillStyle = "#788a94";
-  ctx.font = "10px 'Microsoft YaHei', sans-serif";
-  ctx.textAlign = "left";
-  ctx.textBaseline = "top";
-  ctx.fillText(
-    `SAMPLE_POLYGON · ${SAMPLE_POLYGON.length} 个顶点 · 网格 ${size}°`,
-    10,
-    8,
-  );
-}
-
-watch(
-  [
-    () => insideFlags.value.map((p) => `${p.id}:${p.inside}`).join("|"),
-    () => queryResult.value.map((p) => p.id).join(","),
-    cellSize,
-  ],
-  () => draw(),
-);
-
-onMounted(() => {
-  draw();
-  resizeObserver = new ResizeObserver(() => draw());
-  if (canvasHost.value) resizeObserver.observe(canvasHost.value);
+const queryBBoxText = computed(() => {
+  const b = queryBBox.value;
+  return `${b.minLon.toFixed(4)}, ${b.minLat.toFixed(4)} → ${b.maxLon.toFixed(4)}, ${b.maxLat.toFixed(4)}`;
 });
 
+const selectedInfo = computed(() => {
+  const id = selectedPointId.value;
+  if (!id) return null;
+  const point = insideFlags.value.find((p) => p.id === id);
+  if (!point) return null;
+  return { ...point, inQuery: queryIds.value.has(id) };
+});
+
+/* —— 已给出：真实 Cesium 视口 + Entity 渲染 + 拾取 / 拖拽框选 —— */
+const viewerHostRef = ref<HTMLDivElement>();
+const showImagery = ref(false);
+const viewerCtx = useCesiumViewer(viewerHostRef, {
+  basemap: "none",
+  baseColor: "#0d1a22",
+  requestRender: true,
+  view: { lon: 103.885, lat: 31.052, height: 36000, pitch: -72, southOffset: 0.095 },
+});
+
+let handler: Cesium.ScreenSpaceEventHandler | null = null;
+
+/** 把当前分析状态同步到 Cesium Entity（已给出，不需要修改） */
+function renderEntities(): void {
+  const ctx = viewerCtx.value;
+  if (!ctx) return;
+  const viewer = ctx.viewer;
+  viewer.entities.removeAll();
+
+  // 1) 示例多边形（面填充 + 轮廓）
+  const polygonPositions = SAMPLE_POLYGON.map((p) =>
+    Cesium.Cartesian3.fromDegrees(p.lon, p.lat, 20),
+  );
+  viewer.entities.add({
+    id: "analysis:polygon",
+    name: "SAMPLE_POLYGON",
+    polygon: {
+      hierarchy: new Cesium.PolygonHierarchy(polygonPositions),
+      perPositionHeight: true,
+      material: Cesium.Color.fromCssColorString("#0b6e99").withAlpha(0.18),
+      outline: true,
+      outlineColor: Cesium.Color.fromCssColorString("#5fa8c9"),
+    },
+  });
+
+  // 2) 查询矩形：用带虚线的 polyline 画在地球上方，避免被面遮挡
+  const q = queryBBox.value;
+  const rectPositions = Cesium.Cartesian3.fromDegreesArrayHeights([
+    q.minLon, q.minLat, 60,
+    q.maxLon, q.minLat, 60,
+    q.maxLon, q.maxLat, 60,
+    q.minLon, q.maxLat, 60,
+    q.minLon, q.minLat, 60,
+  ]);
+  viewer.entities.add({
+    id: "analysis:query-bbox",
+    polyline: {
+      positions: rectPositions,
+      width: 2.4,
+      arcType: Cesium.ArcType.NONE,
+      material: new Cesium.PolylineDashMaterialProperty({
+        color: Cesium.Color.fromCssColorString("#ffd166"),
+        dashLength: 14,
+      }),
+    },
+  });
+
+  // 3) 点位：颜色 / 描边由你的 pointInRing 与 queryBBox 结果决定
+  const insideMap = new Map(insideFlags.value.map((p) => [p.id, p.inside]));
+  for (const point of SAMPLE_POINTS) {
+    const inside = insideMap.get(point.id) ?? false;
+    const hit = queryIds.value.has(point.id);
+    const selected = selectedPointId.value === point.id;
+    viewer.entities.add({
+      id: `pt:${point.id}`,
+      name: point.name,
+      position: Cesium.Cartesian3.fromDegrees(point.lon, point.lat, 30),
+      point: {
+        pixelSize: selected ? 14 : hit ? 11 : 8,
+        color: Cesium.Color.fromCssColorString(inside ? "#2e7d32" : "#8a9aa3"),
+        outlineColor: Cesium.Color.fromCssColorString(
+          selected || hit ? "#ffd166" : "#0b1216",
+        ),
+        outlineWidth: selected ? 3.5 : hit ? 2.5 : 1.5,
+        disableDepthTestDistance: Number.POSITIVE_INFINITY,
+      },
+      label: {
+        text: point.id,
+        font: "11px 'Microsoft YaHei', sans-serif",
+        fillColor: Cesium.Color.fromCssColorString("#e6eef2"),
+        outlineColor: Cesium.Color.fromCssColorString("#08141b"),
+        outlineWidth: 3,
+        style: Cesium.LabelStyle.FILL_AND_OUTLINE,
+        pixelOffset: new Cesium.Cartesian2(0, -16),
+        verticalOrigin: Cesium.VerticalOrigin.BOTTOM,
+        disableDepthTestDistance: Number.POSITIVE_INFINITY,
+      },
+    });
+  }
+  ctx.requestRender();
+}
+
+/** 等 Cesium 就绪后绑定鼠标交互（已给出）：单击选点、拖拽框选 */
+watch(viewerCtx, (ctx) => {
+  if (!ctx) return;
+  handler?.destroy();
+  const viewer = ctx.viewer;
+  let dragStart: Cesium.Cartesian2 | null = null;
+
+  handler = new Cesium.ScreenSpaceEventHandler(viewer.scene.canvas);
+
+  handler.setInputAction((down: Cesium.ScreenSpaceEventHandler.PositionedEvent) => {
+    dragStart = Cesium.Cartesian2.clone(down.position);
+  }, Cesium.ScreenSpaceEventType.LEFT_DOWN);
+
+  handler.setInputAction((up: Cesium.ScreenSpaceEventHandler.PositionedEvent) => {
+    const start = dragStart;
+    dragStart = null;
+    if (!start) return;
+    const end = Cesium.Cartesian2.clone(up.position);
+    const moved = Cesium.Cartesian2.distance(start, end);
+
+    if (moved < 8) {
+      // 位移很小 → 视为单击：用 Cesium pickEntity 拾取点位
+      const entity = ctx.pickEntity(up.position);
+      const rawId = typeof entity?.id === "string" ? entity.id : "";
+      selectedPointId.value = rawId.startsWith("pt:") ? rawId.slice(3) : null;
+      return;
+    }
+
+    // 拖拽 → 调用你的 screenRectToBBox 把屏幕矩形换成经纬度 BBox
+    const bbox = screenRectToBBox(viewer, start, end);
+    if (bbox) {
+      queryBBox.value = bbox;
+      queryMessage.value = `拖拽框选生效：${queryBBoxText.value}`;
+    } else {
+      queryMessage.value =
+        "拖拽框选返回 null：请先实现 screenRectToBBox（或框选到了天空区域）";
+    }
+  }, Cesium.ScreenSpaceEventType.LEFT_UP);
+
+  renderEntities();
+});
+
+/** 点击右侧列表项：选中并让 Cesium 相机飞到该点 */
+function focusPoint(id: string): void {
+  selectedPointId.value = id;
+  const point = SAMPLE_POINTS.find((p) => p.id === id);
+  const ctx = viewerCtx.value;
+  if (!point || !ctx) return;
+  ctx.viewer.camera.flyTo({
+    destination: Cesium.Cartesian3.fromDegrees(point.lon, point.lat - 0.012, 14000),
+    orientation: {
+      heading: 0,
+      pitch: Cesium.Math.toRadians(-68),
+      roll: 0,
+    },
+    // 注意：Cesium 的 duration 单位是秒
+    duration: 0.8,
+  });
+}
+
+function toggleImagery(): void {
+  const ctx = viewerCtx.value;
+  if (!ctx) return;
+  showImagery.value = !showImagery.value;
+  ctx.setBasemap(showImagery.value ? "arcgis-imagery" : "none");
+}
+
+function resetQueryBox(): void {
+  queryBBox.value = { ...DEFAULT_QUERY_BBOX };
+  queryMessage.value = "已重置为默认查询范围。";
+}
+
+/** 分析结果变化 → 同步 Entity 样式 */
+watch(
+  [insideFlags, queryResult, selectedPointId],
+  () => renderEntities(),
+  { deep: true },
+);
+
 onBeforeUnmount(() => {
-  resizeObserver?.disconnect();
-  resizeObserver = null;
+  handler?.destroy();
+  handler = null;
 });
 
 function go(path: string): void {
@@ -513,13 +590,60 @@ function go(path: string): void {
   }
 }
 
-.c04-canvas-host {
-  width: 100%;
-  height: 380px;
+.c04-stage-wrap {
+  position: relative;
+  height: 430px;
   border-radius: 8px;
-  border: 1px solid var(--border);
+  border: 1px solid #263a45;
   overflow: hidden;
-  background: #f7fafb;
+  background: #0d1a22;
+}
+
+.c04-cesium-host {
+  position: absolute;
+  inset: 0;
+}
+
+.c04-cesium-host :deep(.cesium-viewer-bottom) {
+  display: none;
+}
+
+.c04-stage-tag {
+  position: absolute;
+  z-index: 2;
+  left: 10px;
+  top: 10px;
+  padding: 3px 8px;
+  border-radius: 4px;
+  background: rgba(10, 26, 34, 0.82);
+  border: 1px solid rgba(95, 168, 201, 0.32);
+  color: #8fd0ec;
+  font-size: 10px;
+  pointer-events: none;
+}
+
+.c04-stage-actions {
+  position: absolute;
+  z-index: 3;
+  right: 10px;
+  top: 10px;
+  display: flex;
+  gap: 6px;
+
+  button {
+    padding: 5px 9px;
+    border-radius: 5px;
+    border: 1px solid rgba(95, 168, 201, 0.35);
+    background: rgba(10, 26, 34, 0.82);
+    color: #a7b7c0;
+    font-size: 10px;
+    cursor: pointer;
+
+    &:hover {
+      color: #e6eef2;
+      border-color: rgba(95, 168, 201, 0.65);
+    }
+  }
 }
 
 .c04-legend {
@@ -558,21 +682,51 @@ function go(path: string): void {
       width: 10px;
       height: 10px;
       border-radius: 50%;
-      border: 1.5px solid #a96500;
+      border: 2px solid #ffd166;
     }
 
     &.is-bbox {
       width: 14px;
       height: 9px;
-      border: 1.5px dashed #a96500;
+      border: 1.5px dashed #ffd166;
     }
+  }
+}
 
-    &.is-grid {
-      width: 14px;
-      height: 9px;
-      border: 1px solid #cfdde3;
-      background: #f7fafb;
-    }
+.c04-hint {
+  margin: 8px 0 0;
+  font-size: 10px;
+  line-height: 1.7;
+  color: var(--muted);
+
+  code {
+    color: var(--primary);
+    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  }
+}
+
+.c04-selected {
+  margin: 8px 0 0;
+  padding: 8px 10px;
+  border-radius: 6px;
+  border: 1px solid rgba(11, 110, 153, 0.3);
+  background: rgba(11, 110, 153, 0.05);
+  font-size: 10px;
+  line-height: 1.6;
+  color: var(--text-2);
+
+  strong {
+    color: var(--primary);
+  }
+
+  .is-in {
+    color: var(--success);
+    font-weight: 600;
+  }
+
+  .is-out {
+    color: var(--muted);
+    font-weight: 600;
   }
 }
 
@@ -628,6 +782,14 @@ function go(path: string): void {
     border-radius: 6px;
     border: 1px solid var(--border);
     background: var(--surface);
+    cursor: pointer;
+    transition: border-color 0.16s ease, background 0.16s ease;
+
+    &:hover,
+    &.is-selected {
+      border-color: var(--primary);
+      background: rgba(11, 110, 153, 0.05);
+    }
   }
 
   div {
@@ -652,6 +814,35 @@ function go(path: string): void {
     font-size: 9px;
     padding: 1px 6px;
   }
+}
+
+.c04-bbox-line {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  padding: 8px 10px;
+  border-radius: 6px;
+  border: 1px solid var(--border);
+  background: var(--surface-alt);
+  margin-bottom: 6px;
+
+  span {
+    font-size: 9px;
+    color: var(--muted);
+  }
+
+  strong {
+    font-size: 11px;
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
+  }
+}
+
+.c04-drag-msg {
+  margin: 0 0 10px;
+  font-size: 10px;
+  line-height: 1.6;
+  color: var(--text-2);
 }
 
 .c04-cell-row {
@@ -797,7 +988,7 @@ function go(path: string): void {
 .c04-test-cmd {
   margin: 0;
   font-size: 10px;
-  line-height: 1.6;
+  line-height: 1.7;
   color: var(--muted);
 
   code {

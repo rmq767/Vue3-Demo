@@ -3,33 +3,33 @@
  * GisCapstone · 阶段 3：三维渲染管线（模板，由你来补核心函数）
  *
  * ============ 这一阶段在干什么（人话版） ============
- * 同一个页面里为什么既有 Cesium 又有 Three？
- *   - Cesium 懂「地球」：经纬度、相机、地形、影像、3D Tiles；
- *   - Three 擅长「局部精细渲染」：后处理、材质、实例化；
- *   - 两边要对接，就必须做坐标换算：经纬度 → ECEF → 以某个原点为 0,0,0 的 ENU。
- *     换算完，Three 场景里的 1 单位 = 1 米，模型就贴在 Cesium 对应的位置旁边。
+ * 本页是真正的「Cesium + Three 双引擎」：Cesium 地球铺底，Three 透明画布叠在上面。
+ *   - Cesium 负责：地球、影像、相机、经纬度；
+ *   - Three 负责：局部 ENU 场景（网格 1 格 = 1 米）、设备模型、目标点标记；
+ *   - useEngineSync 负责：把 Cesium 相机同步给 Three（或反过来）。
  *
- * 本页给出一个 Three 局部视口与坐标计算面板：
- *   - 你在 shared/enu.ts 里补 3 个核心函数；
- *   - 页面会实时显示 ECEF、ENU 偏移，并用算出的相机距离给模型取景。
+ * 你要补的 ENU 换算函数直接决定「Three 里的目标标记」和「Cesium 上的目标点」能不能对齐：
+ *   经纬度 → ECEF（wgs84ToEcef）→ 以原点为 0,0,0 的 ENU（ecefToEnu）→ Three 坐标 (east, up, -north)
+ * 如果两个标记重合，说明坐标换算 + 双引擎同步都对了。
  *
  * ============ 已给出（不用改） ============
- *   - Three 场景的创建 / 光照 / 网格 / 过程化模型 / 轨道控制 / 释放（threeScene.ts + 本页）
- *   - 页面布局与样式
+ *   - 双引擎视口：useCesiumViewer + useThreeScene + useEngineSync 的创建 / 销毁 / 相机同步
+ *   - Three 场景内容：灯光、600m 网格、过程化设备模型、目标标记 + Cesium 上的原点 / 目标 Entity
+ *   - 左侧「Cesium 主导 / Three 主导」相机切换
  *   - shared/enu.ts 里的椭球常量与 wgs84ToEnu 便捷函数
  *
  * ============ 你要补（3 个核心函数，都在 shared/enu.ts） ============
  *   核心 3-1：wgs84ToEcef        经纬度 + 高程 → ECEF 地心直角坐标
  *   核心 3-2：ecefToEnu          ECEF → 以 origin 为原点的 ENU 偏移（米）
- *   核心 3-3：fitCameraDistance  按球半径与视场角算相机距离
+ *   核心 3-3：fitCameraDistance  按球半径与视场角算相机距离（模型取景参考）
  *
  * ============ 验收 ============
  *   实现后把 shared/enu.test.ts 的 describe.skip 改成 describe，运行：
  *     npx vitest run src/views/GisCapstone/shared/enu.test.ts
  *   页面验收：
- *   1. 修改目标点经纬度，ENU 面板的 east / north 数值跟着变化；
- *   2. 目标点与原点重合时三者都接近 0；
- *   3. 相机距离显示约 6.53（radius=2, fov=45, margin=1.25），点「重新取景」模型完整入画。
+ *   1. 修改目标点经纬高，右侧 ENU 数值变化，Three 里的橙色标记同步移动；
+ *   2. 切换「Cesium 主导 / Three 主导」相机，两边视角保持一致；
+ *   3. 橙色 Three 标记与 Cesium 上的「目标点」在地球上重合（若 ENU 没实现会停在原点）。
  */
 <template>
   <div class="cs-page c03">
@@ -56,47 +56,71 @@
           <span class="c03-kicker">STAGE 03 · 模板</span>
           <h1>三维渲染管线</h1>
           <p>
-            用 Three 搭一个「局部 ENU 视口」，再把经纬度换算成 ECEF / ENU 喂给它。
-            重点是搞清 Cesium 与 Three 的边界、相机取景的数学，以及适配层该隔离什么。
+            真实双引擎：Cesium 地球 + Three 透明叠加层，同一套相机同步。
+            你实现的 ECEF / ENU 换算决定 Three 标记能不能和 Cesium 目标点精准重合。
           </p>
         </div>
         <div class="c03-head-tags">
           <span class="cs-tag is-warning">模板待实现</span>
+          <span class="cs-tag is-primary">Cesium + Three</span>
           <span class="cs-tag">ECEF / ENU</span>
-          <span class="cs-tag">相机与取景</span>
-          <span class="cs-tag">Cesium × Three</span>
+          <span class="cs-tag">相机同步</span>
         </div>
       </section>
 
       <div class="c03-grid">
-        <!-- 左列：Three 视口 + 分工说明 -->
+        <!-- 左列：真实双引擎视口 + 技术要点 -->
         <div class="c03-col">
           <section class="cs-card c03-card">
             <div class="cs-section-head">
               <div>
-                <h2>局部 ENU 三维视口</h2>
-                <p>Three 只画局部场景：网格 1 格 = 1 米，模型原点位于 ENU 的 (0,0,0)。</p>
+                <h2>Cesium × Three 双引擎视口</h2>
+                <p>Cesium 渲染地球与影像，Three 透明画布叠加局部 ENU 场景，相机由 useEngineSync 同步。</p>
               </div>
-              <em>核心 3-3</em>
+              <em>核心 3-1 / 3-2</em>
             </div>
 
-            <div class="c03-viewport">
-              <div ref="hostRef" class="c03-canvas-host" />
-              <div class="c03-viewport-bar">
-                <span>相机距离：<strong>{{ cameraDistance.toFixed(2) }}</strong> m</span>
-                <button type="button" class="cs-btn" @click="refitCamera">重新取景</button>
+            <div class="c03-engine-stage">
+              <div ref="cesiumHostRef" class="c03-cesium-host" />
+              <div ref="threeHostRef" class="c03-three-host" />
+
+              <div class="c03-mode-switch">
+                <button
+                  type="button"
+                  :class="{ 'is-active': mode === 'cesium' }"
+                  @click="setMode('cesium')"
+                >
+                  Cesium 主导相机
+                </button>
+                <button
+                  type="button"
+                  :class="{ 'is-active': mode === 'three' }"
+                  @click="setMode('three')"
+                >
+                  Three 主导相机
+                </button>
               </div>
+
+              <span class="c03-stage-tag">
+                {{ mode === "cesium" ? "拖拽地球旋转 / 缩放" : "拖拽 Three 局部场景旋转" }}
+              </span>
+            </div>
+
+            <div class="c03-engine-legend">
+              <span><i class="is-origin" />ENU 原点（cyan）</span>
+              <span><i class="is-target" />目标点：Three 橙色块 vs Cesium 橙色点</span>
             </div>
             <p class="c03-hint">
-              场景与轨道控制已给出；相机距离由你的 <code>fitCameraDistance()</code> 计算。
-              未实现时先用占位值，模型也能看到。
+              Three 里的目标标记位置 = <code>(east, up, -north)</code>，来自你的
+              <code>wgs84ToEnu(origin, target)</code>；ENU 未实现时标记会停在原点，
+              实现后应与 Cesium 目标点在地球上重合。
             </p>
           </section>
 
           <section class="cs-card c03-card">
             <div class="cs-section-head">
               <div>
-                <h2>引擎分工与技术要点</h2>
+                <h2>双引擎分工与技术要点</h2>
                 <p>默认纯 Cesium；只有局部精细场景才引入 Three，且必须守住这几条边界。</p>
               </div>
             </div>
@@ -107,11 +131,11 @@
               </li>
               <li>
                 <strong>Three 只画局部 ENU 场景</strong>
-                <span>把经纬度转成相对原点的 ENU（东-北-天，米），Three 场景里 1 单位 = 1 米，不用再关心地球曲率。</span>
+                <span>把经纬度转成相对原点的 ENU（东-北-天，米）；Three 里 1 单位 = 1 米，轴映射为 (east, up, -north)。</span>
               </li>
               <li>
                 <strong>适配层隔离引擎 API</strong>
-                <span>页面只依赖 MapFeature / 相机状态等统一接口；换引擎只改适配层，事件只在一层监听。</span>
+                <span>本项目把相机同步收敛在 <code>useEngineSync</code>，事件只在一层监听；页面不直接操作对方引擎。</span>
               </li>
               <li>
                 <strong>Entity vs Primitive</strong>
@@ -121,23 +145,21 @@
           </section>
         </div>
 
-        <!-- 右列：坐标计算 + 核心函数 -->
+        <!-- 右列：坐标换算 + 核心函数 -->
         <div class="c03-col">
           <section class="cs-card c03-card">
             <div class="cs-section-head">
               <div>
-                <h2>坐标换算与取景</h2>
-                <p>改一改经纬度，观察 ECEF、ENU 与相机距离的变化。</p>
+                <h2>坐标换算面板</h2>
+                <p>改一改目标点经纬高，观察 ECEF、ENU 与 Three 标记位置的变化。</p>
               </div>
               <em>核心 3-1 / 3-2 / 3-3</em>
             </div>
 
             <div class="c03-point-block">
               <h3>原点 origin（ENU 的 0,0,0）</h3>
-              <div class="c03-input-row">
-                <label>lon<input v-model.number="origin.lon" type="number" step="0.001" /></label>
-                <label>lat<input v-model.number="origin.lat" type="number" step="0.001" /></label>
-                <label>高<input v-model.number="origin.height" type="number" step="1" /></label>
+              <div class="c03-origin-fixed">
+                lon {{ SITE.lon }} · lat {{ SITE.lat }} · 高 {{ SITE.height }} m
               </div>
               <div class="c03-ecef">
                 <div><span>X</span><strong>{{ originEcef.x.toFixed(2) }}</strong></div>
@@ -158,14 +180,17 @@
                 <div><span>north 北</span><strong>{{ targetEnu.north.toFixed(2) }}</strong><em>m</em></div>
                 <div><span>up 天</span><strong>{{ targetEnu.up.toFixed(2) }}</strong><em>m</em></div>
               </div>
+              <p class="c03-three-pos">
+                Three 标记坐标：<code>({{ targetEnu.east.toFixed(2) }}, {{ targetEnu.up.toFixed(2) }}, {{ (-targetEnu.north).toFixed(2) }})</code>
+              </p>
             </div>
 
             <div class="c03-camera-box">
               <div>
-                <span>取景计算</span>
+                <span>取景公式参考</span>
                 <strong>fitCameraDistance(2, 45, 1.25) = {{ cameraDistance.toFixed(2) }} m</strong>
               </div>
-              <p>球半径 2 m，垂直视场角 45°，留白 1.25 倍；模型刚好完整落在视锥里。</p>
+              <p>球半径 2 m，垂直视场角 45°，留白 1.25 倍；Cesium 侧的自动取景可参考工具函数 fitCesiumCameraToSphere。</p>
             </div>
           </section>
 
@@ -183,7 +208,8 @@
               <li><code>fitCameraDistance(r, fov, margin)</code><span>按球半径算取景距离</span></li>
             </ul>
             <p class="c03-test-cmd">
-              验收：<code>npx vitest run src/views/GisCapstone/shared/enu.test.ts</code>
+              验收：<code>npx vitest run src/views/GisCapstone/shared/enu.test.ts</code><br />
+              引擎验收：Three 橙色标记与 Cesium 目标点重合，两种相机主导模式都能正常切换。
             </p>
           </section>
         </div>
@@ -198,48 +224,84 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, reactive, ref } from "vue";
+import { computed, reactive, ref, watch } from "vue";
 import { useRouter } from "vue-router";
 import * as THREE from "three";
-import { createThreeScene, type ThreeSceneContext } from "@/utils/gis/threeScene";
+import * as Cesium from "cesium";
+import { useCesiumViewer } from "@/hooks/gis/useCesiumViewer";
+import { useThreeScene } from "@/hooks/gis/useThreeScene";
+import { useEngineSync, type SyncMode } from "@/hooks/gis/useEngineSync";
 import {
   ecefToEnu,
   fitCameraDistance,
   wgs84ToEcef,
+  wgs84ToEnu,
+  type EnuOffset,
 } from "./shared/enu";
-import type { LonLat } from "./shared/types";
 
 const router = useRouter();
 
-/* —— 示例原点与目标点（成都附近，偏移约一百米，方便观察 ENU 数值） —— */
-const origin = reactive({ lon: 103.93, lat: 31.045, height: 0 });
-const target = reactive({ lon: 103.9308, lat: 31.0458, height: 25 });
+/** 局部坐标系原点（ENU 的 0,0,0），与 useEngineSync 的 site 一致 */
+const SITE = { lon: 103.93, lat: 31.045, height: 0 };
+
+/** 目标点：默认在原点东北方向约 145 米处，便于观察 ENU 分量 */
+const target = reactive({ lon: 103.931, lat: 31.046, height: 20 });
 
 /** 原点 ECEF（核心 3-1） */
 const originEcef = computed(() =>
-  wgs84ToEcef(origin.lon, origin.lat, origin.height),
+  wgs84ToEcef(SITE.lon, SITE.lat, SITE.height),
 );
 
-/**
- * 目标点相对原点的 ENU 偏移（核心 3-2）：
- * 先把目标经纬度转成 ECEF，再交给 ecefToEnu 投影到东-北-天。
- */
-const targetEnu = computed(() =>
-  ecefToEnu(origin, wgs84ToEcef(target.lon, target.lat, target.height)),
-);
+/** 目标点相对原点的 ENU 偏移（核心 3-1 + 3-2 的便捷组合） */
+const targetEnu = computed<EnuOffset>(() => wgs84ToEnu(SITE, { ...target }));
 
-/** 相机取景距离（核心 3-3）：半径 2 米、垂直视场角 45°、留白 1.25 */
+/** 取景距离参考（核心 3-3） */
 const cameraDistance = computed(() => fitCameraDistance(2, 45, 1.25));
 
-/* —— Three 局部视口（已给出） —— */
-const hostRef = ref<HTMLDivElement>();
-let threeCtx: ThreeSceneContext | null = null;
+/* —— 已给出：真实 Cesium 视口 + Three 叠加视口 + 相机同步 —— */
+const cesiumHostRef = ref<HTMLDivElement>();
+const threeHostRef = ref<HTMLDivElement>();
 
-/** 用基础几何体拼一个通用设备模型（不依赖任何外部模型文件） */
+const cesiumCtx = useCesiumViewer(cesiumHostRef, {
+  // 用 WGS84 的 ArcGIS 影像做底图，经纬度与 Three ENU 对齐关系最直观
+  basemap: "arcgis-imagery",
+  baseColor: "#08141b",
+  requestRender: true,
+  // southOffset 按「高度 / tan(俯角)」估算，保证原点与目标点落在画面中心附近
+  view: { lon: 103.9305, lat: 31.0456, height: 900, pitch: -52, southOffset: 0.0065 },
+});
+
+const threeCtx = useThreeScene(threeHostRef, {
+  // alpha + background=null：透明画布叠在 Cesium 上面（L09 双引擎方案）
+  alpha: true,
+  background: null,
+  antialias: true,
+  pixelRatioCap: 2,
+  camera: { fov: 45, near: 0.5, far: 5000, position: [200, 160, 240] },
+  controls: { target: [0, 0, 0], damping: 0.08, enabled: false },
+});
+
+/** 谁主导相机：cesium = 地球镜头为主，three = 局部场景 OrbitControls 为主 */
+const { mode } = useEngineSync(threeCtx, cesiumCtx, SITE, {
+  initialMode: "cesium",
+});
+
+function setMode(next: SyncMode): void {
+  mode.value = next;
+}
+
+/* —— 已给出：Three 场景内容 + Cesium 标记 —— */
+let targetMarker: THREE.Group | null = null;
+
+/** ENU 偏移 → Three 局部坐标：x = east，y = up，z = -north（见 enuFrame.ts 轴映射说明） */
+function enuToThreePosition(offset: EnuOffset): [number, number, number] {
+  return [offset.east, offset.up, -offset.north];
+}
+
+/** 用基础几何体拼一个米制尺度的通用设备模型（高约 36m，放在 ENU 原点） */
 function buildDeviceModel(): THREE.Group {
   const group = new THREE.Group();
   group.name = "device-model";
-
   const metal = new THREE.MeshStandardMaterial({
     color: 0xb8cbd4,
     roughness: 0.42,
@@ -251,89 +313,164 @@ function buildDeviceModel(): THREE.Group {
     metalness: 0.2,
   });
   const accent = new THREE.MeshStandardMaterial({
-    color: 0xd6a24c,
+    color: 0x5fa8c9,
     roughness: 0.4,
     metalness: 0.3,
+    emissive: 0x123a4a,
   });
 
-  // 底座
-  const base = new THREE.Mesh(new THREE.CylinderGeometry(1.5, 1.6, 0.3, 32), dark);
-  base.position.y = 0.15;
+  // 为了让 650m 高度的 Cesium 相机能看清模型，这里以「米」为单位放大
+  const base = new THREE.Mesh(new THREE.CylinderGeometry(22, 24, 5, 32), dark);
+  base.position.y = 2.5;
   group.add(base);
 
-  // 主体
-  const body = new THREE.Mesh(new THREE.CylinderGeometry(0.7, 0.85, 1.5, 28), metal);
-  body.position.y = 1.05;
+  const body = new THREE.Mesh(new THREE.CylinderGeometry(10, 12, 24, 28), metal);
+  body.position.y = 17;
   group.add(body);
 
-  // 顶部阀体（金黄色点缀）
-  const top = new THREE.Mesh(new THREE.SphereGeometry(0.42, 24, 16), accent);
-  top.position.y = 2.05;
+  const top = new THREE.Mesh(new THREE.SphereGeometry(6, 24, 16), accent);
+  top.position.y = 32;
   group.add(top);
 
-  // 两侧支管
   for (const dir of [-1, 1]) {
-    const pipe = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.16, 1.4, 16), metal);
+    const pipe = new THREE.Mesh(new THREE.CylinderGeometry(2.2, 2.2, 20, 16), metal);
     pipe.rotation.z = Math.PI / 2;
-    pipe.position.set(dir * 0.95, 1.05, 0);
+    pipe.position.set(dir * 13, 17, 0);
     group.add(pipe);
   }
-
-  // 侧面控制箱
-  const box = new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.7, 0.3), dark);
-  box.position.set(0, 0.95, 0.85);
-  group.add(box);
   return group;
 }
 
-/** 按你的 fitCameraDistance 把相机放到合适距离；未实现时用安全占位值 */
-function refitCamera(): void {
-  if (!threeCtx) return;
-  const distance = cameraDistance.value;
-  const safe = Number.isFinite(distance) && distance > 0.5 ? distance : 8;
-  threeCtx.camera.position.set(safe * 0.62, safe * 0.5, safe * 0.72);
-  threeCtx.camera.lookAt(0, 1, 0);
-  threeCtx.controls?.target.set(0, 1, 0);
-  threeCtx.controls?.update();
+/** 构建橙色目标标记（顶部略尖的方柱，带自发光） */
+function buildTargetMarker(): THREE.Group {
+  const group = new THREE.Group();
+  group.name = "enu-target-marker";
+  const mat = new THREE.MeshStandardMaterial({
+    color: 0xd6a24c,
+    roughness: 0.35,
+    metalness: 0.2,
+    emissive: 0x6b4a12,
+  });
+  const box = new THREE.Mesh(new THREE.BoxGeometry(18, 30, 18), mat);
+  box.position.y = 15;
+  group.add(box);
+  // 顶部小环，方便在影像背景上辨认
+  const ring = new THREE.Mesh(new THREE.TorusGeometry(14, 2.2, 8, 24), mat);
+  ring.rotation.x = Math.PI / 2;
+  ring.position.y = 34;
+  group.add(ring);
+  return group;
 }
 
-onMounted(() => {
-  const host = hostRef.value;
-  if (!host) return;
+/** 把 Three 目标标记放到由你的 ENU 结果算出的位置 */
+function updateTargetMarker(): void {
+  if (!targetMarker) return;
+  const [x, y, z] = enuToThreePosition(targetEnu.value);
+  targetMarker.position.set(x, y, z);
+}
 
-  threeCtx = createThreeScene(host, {
-    background: "#0a1a22",
-    camera: { fov: 45, near: 0.1, far: 200 },
-    controls: { target: [0, 1, 0], damping: 0.08 },
-    pixelRatioCap: 2,
-  });
+/** 把 Cesium 目标 Entity 移到 target 的经纬高，并刷新画面 */
+function updateCesiumMarker(): void {
+  const ctx = cesiumCtx.value;
+  if (!ctx) return;
+  const entity = ctx.viewer.entities.getById("c03-target");
+  if (entity) {
+    entity.position = new Cesium.ConstantPositionProperty(
+      Cesium.Cartesian3.fromDegrees(target.lon, target.lat, target.height),
+    );
+  }
+  ctx.requestRender();
+}
 
-  // 灯光：半球光给环境底色，平行光给模型明暗关系
-  threeCtx.scene.add(new THREE.HemisphereLight(0xdbeef5, 0x162730, 1.15));
-  const sun = new THREE.DirectionalLight(0xffffff, 1.5);
-  sun.position.set(6, 10, 8);
-  threeCtx.scene.add(sun);
+// Three 上下文挂载后，往场景里放灯光、网格、设备模型与目标标记
+watch(
+  threeCtx,
+  (ctx) => {
+    if (!ctx) return;
+    ctx.scene.add(new THREE.HemisphereLight(0xdbeef5, 0x162730, 1.3));
+    const sun = new THREE.DirectionalLight(0xffffff, 1.8);
+    sun.position.set(260, 420, 300);
+    ctx.scene.add(sun);
 
-  // 地面网格：1 格 = 1 米，帮助理解 ENU 场景是「米制局部坐标」
-  const grid = new THREE.GridHelper(12, 12, 0x3c6577, 0x1f3a46);
-  threeCtx.scene.add(grid);
+    // 600m × 600m 网格：每格 50m，直观体现「Three 里 1 单位 = 1 米」
+    const grid = new THREE.GridHelper(600, 12, 0x3c6577, 0x1f3a46);
+    ctx.scene.add(grid);
 
-  const model = buildDeviceModel();
-  threeCtx.scene.add(model);
+    ctx.scene.add(buildDeviceModel());
 
-  // 让模型缓慢自转，方便观察；卸载时由 threeScene.dispose 统一清理
-  threeCtx.onFrame((delta) => {
-    model.rotation.y += delta * 0.22;
-  });
+    targetMarker = buildTargetMarker();
+    ctx.scene.add(targetMarker);
+    updateTargetMarker();
+  },
+  { immediate: true },
+);
 
-  refitCamera();
-});
+// Cesium 上下文挂载后，放「ENU 原点」和「目标点」两个 Entity
+watch(
+  cesiumCtx,
+  (ctx) => {
+    if (!ctx) return;
+    const viewer = ctx.viewer;
+    viewer.entities.add({
+      id: "c03-origin",
+      name: "ENU 原点",
+      position: Cesium.Cartesian3.fromDegrees(SITE.lon, SITE.lat, SITE.height),
+      point: {
+        pixelSize: 8,
+        color: Cesium.Color.fromCssColorString("#5fa8c9"),
+        outlineColor: Cesium.Color.BLACK,
+        outlineWidth: 2,
+        disableDepthTestDistance: Number.POSITIVE_INFINITY,
+      },
+      label: {
+        text: "ENU 原点",
+        font: "11px 'Microsoft YaHei', sans-serif",
+        fillColor: Cesium.Color.fromCssColorString("#e6eef2"),
+        outlineColor: Cesium.Color.fromCssColorString("#08141b"),
+        outlineWidth: 3,
+        style: Cesium.LabelStyle.FILL_AND_OUTLINE,
+        pixelOffset: new Cesium.Cartesian2(0, -16),
+        verticalOrigin: Cesium.VerticalOrigin.BOTTOM,
+        disableDepthTestDistance: Number.POSITIVE_INFINITY,
+      },
+    });
+    viewer.entities.add({
+      id: "c03-target",
+      name: "目标点",
+      position: Cesium.Cartesian3.fromDegrees(target.lon, target.lat, target.height),
+      point: {
+        pixelSize: 10,
+        color: Cesium.Color.fromCssColorString("#ff9f43"),
+        outlineColor: Cesium.Color.fromCssColorString("#08141b"),
+        outlineWidth: 2,
+        disableDepthTestDistance: Number.POSITIVE_INFINITY,
+      },
+      label: {
+        text: "目标点（Cesium）",
+        font: "11px 'Microsoft YaHei', sans-serif",
+        fillColor: Cesium.Color.fromCssColorString("#ffd166"),
+        outlineColor: Cesium.Color.fromCssColorString("#08141b"),
+        outlineWidth: 3,
+        style: Cesium.LabelStyle.FILL_AND_OUTLINE,
+        pixelOffset: new Cesium.Cartesian2(0, -16),
+        verticalOrigin: Cesium.VerticalOrigin.BOTTOM,
+        disableDepthTestDistance: Number.POSITIVE_INFINITY,
+      },
+    });
+    updateCesiumMarker();
+  },
+  { immediate: true },
+);
 
-onBeforeUnmount(() => {
-  // 必须销毁：释放几何体 / 材质 / WebGL 上下文，否则反复进出会泄漏显存
-  threeCtx?.dispose();
-  threeCtx = null;
-});
+// 目标点经纬高变化 → 同时更新 Three 标记与 Cesium Entity
+watch(
+  target,
+  () => {
+    updateTargetMarker();
+    updateCesiumMarker();
+  },
+  { deep: true },
+);
 
 function go(path: string): void {
   router.push(path);
@@ -420,45 +557,111 @@ function go(path: string): void {
   }
 }
 
-.c03-viewport {
-  overflow: hidden;
-  border-radius: 8px;
-  border: 1px solid #263a45;
-  background: #0a1a22;
-}
-
-.c03-canvas-host {
+/* —— 双引擎叠加舞台：Cesium 铺底，Three 透明叠在上面 —— */
+.c03-engine-stage {
   position: relative;
-  width: 100%;
-  height: 380px;
+  height: 440px;
+  border-radius: 8px;
   overflow: hidden;
+  border: 1px solid #263a45;
+  background: #08141b;
 }
 
-.c03-viewport-bar {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 10px;
-  padding: 8px 10px;
-  border-top: 1px solid #263a45;
-  background: #13242d;
-  color: #a7b7c0;
-  font-size: 11px;
+.c03-cesium-host,
+.c03-three-host {
+  position: absolute;
+  inset: 0;
+}
 
-  strong {
-    color: #8fd0ec;
-    font-variant-numeric: tabular-nums;
+.c03-three-host {
+  /* 指针事件由 useEngineSync 控制：Cesium 主导时 canvas 为 none，Three 主导时为 auto */
+  z-index: 2;
+}
+
+.c03-cesium-host :deep(.cesium-viewer-bottom) {
+  display: none;
+}
+
+.c03-mode-switch {
+  position: absolute;
+  z-index: 4;
+  left: 10px;
+  top: 10px;
+  display: flex;
+  gap: 6px;
+  padding: 4px;
+  border-radius: 8px;
+  background: rgba(10, 26, 34, 0.82);
+  border: 1px solid rgba(95, 168, 201, 0.32);
+
+  button {
+    padding: 5px 10px;
+    border-radius: 5px;
+    border: 1px solid transparent;
+    background: transparent;
+    color: #a7b7c0;
+    font-size: 10px;
+    cursor: pointer;
+
+    &:hover {
+      color: #e6eef2;
+    }
+
+    &.is-active {
+      background: rgba(95, 168, 201, 0.2);
+      border-color: rgba(95, 168, 201, 0.5);
+      color: #8fd0ec;
+      font-weight: 600;
+    }
+  }
+}
+
+.c03-stage-tag {
+  position: absolute;
+  z-index: 4;
+  right: 10px;
+  bottom: 10px;
+  padding: 4px 8px;
+  border-radius: 4px;
+  background: rgba(10, 26, 34, 0.78);
+  border: 1px solid rgba(95, 168, 201, 0.26);
+  color: #8fd0ec;
+  font-size: 10px;
+  pointer-events: none;
+}
+
+.c03-engine-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 14px;
+  margin-top: 10px;
+  font-size: 10px;
+  color: var(--text-2);
+
+  span {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
   }
 
-  .cs-btn {
-    height: 28px;
-    padding: 0 10px;
-    font-size: 10px;
+  i {
+    display: inline-block;
+    width: 9px;
+    height: 9px;
+    border-radius: 50%;
+
+    &.is-origin {
+      background: #5fa8c9;
+    }
+
+    &.is-target {
+      background: #ff9f43;
+    }
   }
 }
 
 .c03-hint {
-  margin: 10px 0 0;
+  margin: 8px 0 0;
   font-size: 10px;
   line-height: 1.7;
   color: var(--muted);
@@ -497,6 +700,12 @@ function go(path: string): void {
     line-height: 1.7;
     color: var(--text-2);
   }
+
+  code {
+    font-size: 10px;
+    color: var(--primary);
+    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  }
 }
 
 .c03-point-block {
@@ -508,6 +717,17 @@ function go(path: string): void {
     font-weight: 600;
     color: var(--text-2);
   }
+}
+
+.c03-origin-fixed {
+  margin-bottom: 8px;
+  padding: 7px 9px;
+  border-radius: 6px;
+  border: 1px solid var(--border);
+  background: var(--surface-alt);
+  font-size: 10px;
+  color: var(--text-2);
+  font-variant-numeric: tabular-nums;
 }
 
 .c03-input-row {
@@ -589,6 +809,19 @@ function go(path: string): void {
   }
 }
 
+.c03-three-pos {
+  margin: 8px 0 0;
+  font-size: 10px;
+  line-height: 1.6;
+  color: var(--text-2);
+
+  code {
+    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    color: var(--primary);
+    font-size: 10px;
+  }
+}
+
 .c03-camera-box {
   margin-top: 4px;
   padding: 10px 12px;
@@ -657,7 +890,7 @@ function go(path: string): void {
 .c03-test-cmd {
   margin: 0;
   font-size: 10px;
-  line-height: 1.6;
+  line-height: 1.7;
   color: var(--muted);
 
   code {

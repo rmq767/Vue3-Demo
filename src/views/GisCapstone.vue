@@ -328,8 +328,8 @@ const STAGES: StageItem[] = [
     title: "底图与瓦片服务",
     engine: "纯 Cesium（ImageryProvider）",
     summary:
-      "模板已给出：瓦片计算器、XYZ / WMTS / WMS 请求拼装、主备源降级链；4 个核心函数（瓦片数学、URL、选源）由你实现。",
-    deliverables: ["瓦片行列号与包围盒", "XYZ / WMTS / WMS URL 拼装", "底图源降级选择", "瓦片金字塔网格验证"],
+      "模板已给出：真实 Cesium 地球 + 瓦片网格、XYZ / WMTS / WMS 请求拼装、主备源降级链；5 个核心函数（含 Cesium 影像图层挂载）由你实现。",
+    deliverables: ["瓦片行列号与包围盒", "XYZ / WMTS / WMS URL 拼装", "底图源降级选择", "Cesium ImageryProvider 挂载"],
     lessons: ["L02"],
     status: "next",
     statusLabel: "模板待实现",
@@ -341,12 +341,12 @@ const STAGES: StageItem[] = [
     title: "三维渲染管线",
     engine: "Cesium + Three（局部）",
     summary:
-      "模板已给出：Three 局部 ENU 视口 + 坐标换算面板；3 个核心函数（ECEF / ENU / 相机取景）由你实现，并讲清引擎边界与适配层。",
+      "模板已给出：真实 Cesium × Three 双引擎叠加视口（相机同步 + 透明叠加层）+ 坐标换算面板；3 个核心函数（ECEF / ENU / 相机取景）由你实现。",
     deliverables: [
       "ECEF / ENU 坐标换算",
-      "相机取景距离计算",
-      "Entity vs Primitive 与 pick 管线",
-      "glTF / 3D Tiles 与渲染层适配",
+      "Three 标记与 Cesium 点位对齐",
+      "Cesium × Three 相机同步",
+      "Entity vs Primitive 与适配层",
     ],
     lessons: ["L01", "L03", "L04", "L05", "L09", "L10", "L13", "L14"],
     status: "next",
@@ -357,10 +357,10 @@ const STAGES: StageItem[] = [
   {
     no: "04",
     title: "空间分析与几何算法",
-    engine: "引擎无关（纯几何算法）",
+    engine: "纯 Cesium（Entity + 拾取）",
     summary:
-      "模板已给出：Canvas 2D 可视化实验台；5 个核心函数（射线法点面判断、线长 / 面积量算、网格索引与查询）由你实现。",
-    deliverables: ["射线法点面判断", "折线长度 / 多边形面积", "网格空间索引", "索引查询与暴力扫描对照"],
+      "模板已给出：真实 Cesium 地图（Entity 渲染 + 点位拾取 + 拖拽框选）；6 个核心函数（点面判断、量算、网格索引、屏幕框转经纬度）由你实现。",
+    deliverables: ["射线法点面判断", "折线长度 / 多边形面积", "网格空间索引", "Cesium 屏幕框选 → 经纬度 BBox"],
     lessons: ["L07", "L10", "L11", "L12"],
     status: "next",
     statusLabel: "模板待实现",
@@ -370,10 +370,10 @@ const STAGES: StageItem[] = [
   {
     no: "05",
     title: "性能与规模化",
-    engine: "引擎无关（性能算法与指标）",
+    engine: "纯 Cesium（Entity vs Primitive）",
     summary:
-      "模板已给出：合成点集实验台（Canvas 2D + 耗时采样）；3 个核心函数（分块、LOD 分级、帧耗时统计）由你实现。",
-    deliverables: ["分块处理", "LOD 分级", "帧耗时 avg / p95 / max", "合批 / InstancedMesh / Worker 要点"],
+      "模板已给出：真实 Cesium 视口对比 Entity 与 PointPrimitiveCollection + rAF 帧采样；4 个核心函数（分块、LOD、帧统计、批量点渲染）由你实现。",
+    deliverables: ["分块处理", "LOD 分级", "真实帧耗时 avg / p95 / max", "Cesium 批量点 PointPrimitiveCollection"],
     lessons: ["L08"],
     status: "next",
     statusLabel: "模板待实现",
@@ -383,10 +383,10 @@ const STAGES: StageItem[] = [
   {
     no: "06",
     title: "工程化交付",
-    engine: "渲染层适配隔离",
+    engine: "纯 Cesium（降级执行）",
     summary:
-      "模板已给出：降级策略模拟器、错误归类演示、质量门禁看板；3 个核心函数（错误归一、降级计划、门禁汇总）由你实现。",
-    deliverables: ["渲染错误归一", "降级计划", "质量门禁", "架构分层与 SceneAdapter 适配"],
+      "模板已给出：真实 Cesium 降级效果 + 降级策略模拟器 + 质量门禁看板；4 个核心函数（错误归一、降级计划、门禁、Cesium 降级执行）由你实现。",
+    deliverables: ["渲染错误归一", "降级计划", "质量门禁", "Cesium 影像 / 分辨率 / 动画降级执行"],
     lessons: ["全部"],
     status: "next",
     statusLabel: "模板待实现",

@@ -65,6 +65,8 @@ export function useEngineSync(
       Three 的画布盖在 Cesium 上面，且同样铺满容器：
       Cesium 主导时必须让出指针事件，否则拖拽全被 Three 吃掉，地球一点都转不动。
     */
+    // 宿主容器和 canvas 都要设：只关 canvas 的话，空 div 仍会盖住 Cesium 吃掉指针事件
+    three.host.style.pointerEvents = next === "three" ? "auto" : "none";
     three.renderer.domElement.style.pointerEvents =
       next === "three" ? "auto" : "none";
     if (!toggleControls) return;

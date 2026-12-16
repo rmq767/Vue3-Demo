@@ -72,16 +72,15 @@ const DEG2RAD = Math.PI / 180;
  *   - 验收：wgs84ToEcef(0, 0, 0) ≈ (6378137, 0, 0)；
  *     wgs84ToEcef(0, 90, 0) 的 z ≈ 6356752（即短半轴 b = a(1 - f)）。
  */
-export function wgs84ToEcef(
-  lon: number,
-  lat: number,
-  height = 0,
-): EcefPoint {
+export function wgs84ToEcef(lon: number, lat: number, height = 0): EcefPoint {
   // TODO: 按上面的步骤实现。现在先返回 (0,0,0)，页面上的 ECEF 与 ENU 都会是 0。
-  void lon;
-  void lat;
-  void height;
-  return { x: 0, y: 0, z: 0 };
+  const φ = lat * DEG2RAD;
+  const λ = lon * DEG2RAD;
+  const N = WGS84_A / Math.sqrt(1 - WGS84_E2 * Math.sin(φ) ** 2);
+  const x = (N + height) * Math.cos(φ) * Math.cos(λ);
+  const y = (N + height) * Math.cos(φ) * Math.sin(λ);
+  const z = (N * (1 - WGS84_E2) + height) * Math.sin(φ);
+  return { x, y, z };
 }
 
 /**
@@ -108,14 +107,26 @@ export function wgs84ToEcef(
  *     纬度 +0.001° 的点 north 约 111 米、east 约 0；
  *     经度 +0.001° 的点 east 约 95 米（纬度 31° 附近要乘 cosφ）。
  */
-export function ecefToEnu(
-  origin: GeoPoint,
-  target: EcefPoint,
-): EnuOffset {
+export function ecefToEnu(origin: GeoPoint, target: EcefPoint): EnuOffset {
   // TODO: 按上面的步骤实现。现在先返回 0，说明相对原点的偏移还没算出来。
   void origin;
   void target;
-  return { east: 0, north: 0, up: 0 };
+  const φ = origin.lat * DEG2RAD;
+  const λ = origin.lon * DEG2RAD;
+  const originEcef = wgs84ToEcef(origin.lon, origin.lat, origin.height ?? 0);
+  const dx = target.x - originEcef.x;
+  const dy = target.y - originEcef.y;
+  const dz = target.z - originEcef.z;
+  const east = -Math.sin(λ) * dx + Math.cos(λ) * dy;
+  const north =
+    -Math.sin(φ) * Math.cos(λ) * dx -
+    Math.sin(φ) * Math.sin(λ) * dy +
+    Math.cos(φ) * dz;
+  const up =
+    Math.cos(φ) * Math.cos(λ) * dx +
+    Math.cos(φ) * Math.sin(λ) * dy +
+    Math.sin(φ) * dz;
+  return { east, north, up };
 }
 
 /** 已给出：经纬度 + 高程 → 以 origin 为原点的 ENU 偏移（内部调用核心 3-1 / 3-2） */
@@ -149,7 +160,8 @@ export function fitCameraDistance(
   margin = 1.25,
 ): number {
   // TODO: 按上面的步骤实现。现在返回占位值 radius * 4，页面上的三维视口仍可操作。
-  void fovDeg;
-  void margin;
-  return radius * 4;
+  const θ = (fovDeg * DEG2RAD) / 2;
+  const d = radius / Math.sin(θ);
+  return d * margin;
 }
+
