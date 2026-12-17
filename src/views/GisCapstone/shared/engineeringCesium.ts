@@ -57,7 +57,23 @@ export function applyDegradePlan(
   ctx: CesiumViewerContext,
   plan: DegradePlan,
 ): void {
-  // TODO: 按上面的步骤实现。现在先什么都不做，开关切换暂时看不到引擎变化。
-  void ctx;
-  void plan;
+  const viewer = ctx.viewer;
+
+  // 1. 影像图层显隐
+  const showImagery = plan.useImagery && plan.mode !== "fallback";
+  for (let i = 0; i < viewer.imageryLayers.length; i += 1) {
+    viewer.imageryLayers.get(i).show = showImagery;
+  }
+
+  // 2. 渲染分辨率
+  viewer.resolutionScale = plan.pixelRatioCap >= 2 ? 1 : 1.5;
+
+  // 3. 动画开关
+  viewer.clock.shouldAnimate = plan.enableAnimation;
+
+  // 4. fallback 静态兜底
+  viewer.scene.globe.show = plan.mode !== "fallback";
+
+  // 5. 请求重绘
+  ctx.requestRender();
 }

@@ -19,7 +19,7 @@ const NORMAL: DegradeContext = {
   prefersReducedMotion: false,
 };
 
-describe.skip("engineering 工程化交付（实现后去掉 .skip 验收）", () => {
+describe("engineering 工程化交付（实现后去掉 .skip 验收）", () => {
   it("渲染错误归类：上下文丢失优先于 WebGL 不可用", () => {
     expect(classifyRenderError({ message: "WebGL context lost" })).toBe(
       "CONTEXT_LOST",

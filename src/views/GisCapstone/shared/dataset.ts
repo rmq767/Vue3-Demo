@@ -12,7 +12,7 @@
  *   - normalizePosition / normalizeRing / convertGeometry：几何转换辅助（已调用 toWgs84）
  *   - representativeOf：取代表点
  *   - wellAttributes / stationAttributes / pipelineAttributes：中文要素属性格式化
- *   - rawData.ts 里的原始台账、@/assets/geo/四川省1.json 省界 GeoJSON
+ *   - rawData.ts 里的原始台账、@/assets/geo/sichuan.json 省界 GeoJSON
  *
  * ============ 你要补（3 个核心函数） ============
  *   核心 2：buildCapstoneDataset  多源数据归一化（井位 / 站场 / 管网 / 省界 + 数据源摘要）
@@ -27,7 +27,7 @@
  *   - 管网按端点 id 关联出两点折线，终点与纠偏后的站场重合；
  *   - GeoJSON 能解析点 / 线 / 面，非法坐标、未知几何、重复 id 都能记入 issues。
  */
-import sichuanGeoJson from "@/assets/geo/四川省1.json";
+import sichuanGeoJson from "@/assets/geo/sichuan.json";
 import { isValidLonLat, toWgs84 } from "./crs";
 import {
   RAW_PIPELINES,
@@ -395,7 +395,12 @@ export function parseGeoJson(
 
   if (!input || typeof input !== "object") {
     issues.push(
-      issue(options.sourceId, "error", "INVALID_JSON", "输入不是有效的 GeoJSON 对象"),
+      issue(
+        options.sourceId,
+        "error",
+        "INVALID_JSON",
+        "输入不是有效的 GeoJSON 对象",
+      ),
     );
     return { features, issues, rawCount: 0 };
   }
@@ -410,7 +415,12 @@ export function parseGeoJson(
     rawFeatures = [{ type: "Feature", properties: {}, geometry: root }];
   } else {
     issues.push(
-      issue(options.sourceId, "error", "INVALID_JSON", "无法识别的 GeoJSON 结构"),
+      issue(
+        options.sourceId,
+        "error",
+        "INVALID_JSON",
+        "无法识别的 GeoJSON 结构",
+      ),
     );
     return { features, issues, rawCount: 0 };
   }
@@ -419,7 +429,13 @@ export function parseGeoJson(
     const ref = `#${index + 1}`;
     if (!rawFeature || typeof rawFeature !== "object") {
       issues.push(
-        issue(options.sourceId, "error", "EMPTY_FEATURE", "要素不是有效对象", ref),
+        issue(
+          options.sourceId,
+          "error",
+          "EMPTY_FEATURE",
+          "要素不是有效对象",
+          ref,
+        ),
       );
       return;
     }
@@ -580,19 +596,30 @@ export function buildCapstoneDataset(
   const pipelineFeatures: MapFeature[] = [];
   const issues: DataIssue[] = [];
 
-  const platformMap = new Map(RAW_PLATFORMS.map((platform) => [platform.id, platform]));
-  const stationMap = new Map(RAW_STATIONS.map((station) => [station.id, station]));
+  const platformMap = new Map(
+    RAW_PLATFORMS.map((platform) => [platform.id, platform]),
+  );
+  const stationMap = new Map(
+    RAW_STATIONS.map((station) => [station.id, station]),
+  );
   const stationPositions = new Map<string, LonLat>();
 
   // ① 井位台账：原始 WGS84，校验后直接入库
   for (const well of RAW_WELLS) {
     if (!isValidLonLat(well.lon, well.lat)) {
       issues.push(
-        issue("well-ledger", "error", "INVALID_COORDINATE", `井位 ${well.id} 坐标非法`, well.id),
+        issue(
+          "well-ledger",
+          "error",
+          "INVALID_COORDINATE",
+          `井位 ${well.id} 坐标非法`,
+          well.id,
+        ),
       );
       continue;
     }
-    const platformName = platformMap.get(well.platformId)?.name ?? well.platformId;
+    const platformName =
+      platformMap.get(well.platformId)?.name ?? well.platformId;
     const position: LonLat = { lon: well.lon, lat: well.lat };
     wellFeatures.push({
       id: well.id,
@@ -614,7 +641,13 @@ export function buildCapstoneDataset(
   for (const station of RAW_STATIONS) {
     if (!isValidLonLat(station.lon, station.lat)) {
       issues.push(
-        issue("station-amap", "error", "INVALID_COORDINATE", `站场 ${station.id} 坐标非法`, station.id),
+        issue(
+          "station-amap",
+          "error",
+          "INVALID_COORDINATE",
+          `站场 ${station.id} 坐标非法`,
+          station.id,
+        ),
       );
       continue;
     }
@@ -646,13 +679,21 @@ export function buildCapstoneDataset(
 
     if (!fromPosition || !toPosition) {
       issues.push(
-        issue("pipeline-ledger", "error", "EMPTY_FEATURE", `管线 ${pipeline.id} 端点无法关联`, pipeline.id),
+        issue(
+          "pipeline-ledger",
+          "error",
+          "EMPTY_FEATURE",
+          `管线 ${pipeline.id} 端点无法关联`,
+          pipeline.id,
+        ),
       );
       continue;
     }
 
     const fromName =
-      platform?.name ?? stationMap.get(pipeline.fromId)?.name ?? pipeline.fromId;
+      platform?.name ??
+      stationMap.get(pipeline.fromId)?.name ??
+      pipeline.fromId;
     const toName = stationMap.get(pipeline.toId)?.name ?? pipeline.toId;
 
     pipelineFeatures.push({

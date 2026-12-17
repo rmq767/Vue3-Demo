@@ -98,7 +98,28 @@ export interface QualityGateReport {
  */
 export function classifyRenderError(error: ErrorLike): RenderErrorCode {
   // TODO: 按上面的规则实现。现在先全部返回 UNKNOWN，页面上的错误都会归到「未知」。
-  void error;
+  const text = `${error.code ?? ""} ${error.message ?? ""}`.toLowerCase();
+  if (
+    text.includes("context lost") ||
+    text.includes("contextlost") ||
+    text.includes("context_lost")
+  ) {
+    return "CONTEXT_LOST";
+  }
+  if (text.includes("webgl") || text.includes("gpu")) {
+    return "WEBGL_UNAVAILABLE";
+  }
+  if (
+    text.includes("imagery") ||
+    text.includes("wmts") ||
+    text.includes("wms") ||
+    text.includes("tile")
+  ) {
+    return "IMAGERY_FAILED";
+  }
+  if (text.includes("gltf") || text.includes("glb") || text.includes("model")) {
+    return "MODEL_FAILED";
+  }
   return "UNKNOWN";
 }
 
@@ -129,15 +150,41 @@ export function classifyRenderError(error: ErrorLike): RenderErrorCode {
  *   - 减少动效 → mode 不变，enableAnimation false
  */
 export function resolveDegradePlan(ctx: DegradeContext): DegradePlan {
-  // TODO: 按上面的规则实现。现在先返回保守占位方案，页面默认显示「降级」。
-  void ctx;
-  return {
-    mode: "degraded",
-    useImagery: false,
-    pixelRatioCap: 1,
-    enableAnimation: false,
-    notes: ["待实现 resolveDegradePlan"],
-  };
+  if (!ctx.webgl2Supported) {
+    return {
+      mode: "fallback",
+      useImagery: false,
+      pixelRatioCap: 1,
+      enableAnimation: false,
+      notes: ["WebGL2 不可用：切换静态降级视图", "关闭影像与动画"],
+    };
+  }
+
+  let mode: "full" | "degraded" = "full";
+  const notes: string[] = [];
+  let pixelRatioCap = 2;
+
+  // 底图不可达 → 降级 + 关影像
+  let useImagery = ctx.imageryReachable;
+  if (!ctx.imageryReachable) {
+    mode = "degraded";
+    notes.push("底图不可用：保持无底图可读，不阻塞数据层");
+  }
+
+  // 内存高压 → 降级 + 压分辨率
+  if (ctx.memoryPressure === "high") {
+    mode = "degraded";
+    pixelRatioCap = 1;
+    notes.push("内存压力高：pixelRatio 上限压到 1，关闭动画");
+  }
+
+  // 动效偏好
+  let enableAnimation = !ctx.prefersReducedMotion && ctx.memoryPressure !== "high";
+  if (ctx.prefersReducedMotion) {
+    notes.push("系统偏好减少动效：关闭相机飞行与循环动画");
+  }
+
+  return { mode, useImagery, pixelRatioCap, enableAnimation, notes };
 }
 
 /**
@@ -157,8 +204,16 @@ export function resolveDegradePlan(ctx: DegradeContext): DegradePlan {
  *   - 必选项失败才进 blockers；可选失败只进 warnings；
  *   - 不要把「没有检查项」当成不通过（空数组时 blockers 为空 → passed true）。
  */
-export function buildQualityGate(checks: QualityGateCheck[]): QualityGateReport {
-  // TODO: 按上面的步骤实现。现在先固定返回「通过」，页面门禁状态不会随勾选变化。
-  void checks;
-  return { passed: true, blockers: [], warnings: [] };
+export function buildQualityGate(
+  checks: QualityGateCheck[],
+): QualityGateReport {
+  const blockers: string[] = [];
+  const warnings: string[] = [];
+  for (const check of checks) {
+    if (check.passed) continue;
+    if (check.required) blockers.push(check.label);
+    else warnings.push(check.label);
+  }
+  return { passed: blockers.length === 0, blockers, warnings };
 }
+
