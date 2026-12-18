@@ -178,7 +178,7 @@ function flyToFeature(id: string): void {
   if (!viewer || !feature) return;
   const [lon, lat] = displayLonLat(feature);
   // 相机落在目标南侧、朝北俯视，保证目标居中（pitch -32° 时水平/垂直分量约为 0.85 / 0.53）
-  const range = feature.kind === "tankfarm" ? 280 : 160;
+  const range = feature.kind === "tankfarm" ? 280 : feature.kind === "gate" ? 95 : 160;
   const target = Cesium.Cartesian3.fromDegrees(lon, lat, 0);
   const frame = Cesium.Transforms.eastNorthUpToFixedFrame(target);
   const offset = new Cesium.Cartesian3(
@@ -203,7 +203,7 @@ function handleClick(click: Cesium.ScreenSpaceEventHandler.PositionedEvent): voi
   if (!viewer) return;
   const pos = click.position;
 
-  // 1) Cesium 先 drillPick Entity（场区大门走这里；边界多边形本身不参与拾取）
+  // 1) Cesium 先 drillPick Entity（边界多边形本身不参与拾取）
   const cesiumHits = viewer.scene.drillPick(pos, 8);
   for (const hit of cesiumHits) {
     const entity = hit.id instanceof Cesium.Entity ? hit.id : null;
@@ -272,31 +272,6 @@ watch(
         material: Cesium.Color.fromCssColorString("#38d6ff").withAlpha(0.1),
         outline: true,
         outlineColor: Cesium.Color.fromCssColorString("#5ee7ff"),
-      },
-    });
-
-    // 场区大门（Cesium Entity）
-    const [gateLon, gateLat] = displayLonLat(GATE_FEATURE);
-    viewer.entities.add({
-      id: GATE_FEATURE.id,
-      name: GATE_FEATURE.name,
-      position: Cesium.Cartesian3.fromDegrees(gateLon, gateLat, 4),
-      point: {
-        pixelSize: 11,
-        color: Cesium.Color.fromCssColorString("#ffb547"),
-        outlineColor: Cesium.Color.fromCssColorString("#1a1204"),
-        outlineWidth: 2,
-        disableDepthTestDistance: Number.POSITIVE_INFINITY,
-      },
-      label: {
-        text: GATE_FEATURE.name,
-        font: "13px 'Microsoft YaHei', sans-serif",
-        fillColor: Cesium.Color.fromCssColorString("#ffe0a8"),
-        outlineColor: Cesium.Color.fromCssColorString("#050b14"),
-        outlineWidth: 3,
-        style: Cesium.LabelStyle.FILL_AND_OUTLINE,
-        pixelOffset: new Cesium.Cartesian2(0, -24),
-        disableDepthTestDistance: Number.POSITIVE_INFINITY,
       },
     });
 
