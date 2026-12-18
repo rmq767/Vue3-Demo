@@ -1,0 +1,79 @@
+{
+  "file": "tankfarm.glb",
+  "source": "tankfarm",
+  "unit": "meter",
+  "upAxis": "+Y",
+  "forwardAxis": "+Z",
+  "generator": "gltf-model-forge",
+  "options": {
+    "cols": 2,
+    "rows": 1,
+    "r": 7,
+    "h": 16
+  },
+  "bounds": {
+    "min": [
+      -18.9,
+      0,
+      -9.65
+    ],
+    "max": [
+      18.9,
+      18.69,
+      9.65
+    ],
+    "size": [
+      37.8,
+      18.69,
+      19.3
+    ]
+  },
+  "triangles": 2460,
+  "vertices": 5292,
+  "meshes": 7,
+  "parts": 14,
+  "merged": true,
+  "materials": [
+    "concrete",
+    "concreteDark",
+    "white",
+    "metal",
+    "paintYellow",
+    "steel",
+    "paintRed"
+  ],
+  "textures": {
+    "enabled": true,
+    "sets": [
+      {
+        "set": "concrete",
+        "size": 256,
+        "dataSize": 128
+      },
+      {
+        "set": "paintedSteel",
+        "size": 256,
+        "dataSize": 128
+      },
+      {
+        "set": "steel",
+        "size": 256,
+        "dataSize": 128
+      }
+    ],
+    "images": 9,
+    "imageBytes": 239078
+  },
+  "info": {
+    "cols": 2,
+    "rows": 1,
+    "tankRadius": 7,
+    "tankHeight": 16,
+    "tankCount": 2,
+    "bund": [
+      37.5,
+      19,
+      0.9
+    ]
+  }
+}

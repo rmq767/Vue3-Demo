@@ -1,0 +1,69 @@
+{
+  "file": "flare.glb",
+  "source": "flare",
+  "unit": "meter",
+  "upAxis": "+Y",
+  "forwardAxis": "+Z",
+  "generator": "gltf-model-forge",
+  "options": {
+    "h": 34,
+    "r": 0.8
+  },
+  "bounds": {
+    "min": [
+      -8.695,
+      0,
+      -5.21
+    ],
+    "max": [
+      8.695,
+      34.08,
+      9.97
+    ],
+    "size": [
+      17.389,
+      34.08,
+      15.18
+    ]
+  },
+  "triangles": 2180,
+  "vertices": 4536,
+  "meshes": 6,
+  "parts": 13,
+  "merged": true,
+  "materials": [
+    "concrete",
+    "steelBlue",
+    "steelDark",
+    "steel",
+    "metal",
+    "paintYellow"
+  ],
+  "textures": {
+    "enabled": true,
+    "sets": [
+      {
+        "set": "concrete",
+        "size": 256,
+        "dataSize": 128
+      },
+      {
+        "set": "paintedSteel",
+        "size": 256,
+        "dataSize": 128
+      },
+      {
+        "set": "steel",
+        "size": 256,
+        "dataSize": 128
+      }
+    ],
+    "images": 9,
+    "imageBytes": 239078
+  },
+  "info": {
+    "height": 34,
+    "stackTop": 30.6,
+    "anchorRadius": 9.52
+  }
+}

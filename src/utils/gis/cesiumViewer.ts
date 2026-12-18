@@ -21,7 +21,12 @@
  */
 import * as Cesium from "cesium";
 
-export type BasemapKind = "amap-satellite" | "amap-vector" | "arcgis-imagery" | "none";
+export type BasemapKind =
+  | "amap-satellite"
+  | "amap-vector"
+  | "arcgis-imagery"
+  | "grid"
+  | "none";
 
 export interface CesiumViewSpec {
   lon: number;
@@ -66,7 +71,7 @@ export interface CesiumViewerContext {
 }
 
 const BASEMAPS: Record<
-  Exclude<BasemapKind, "none">,
+  Exclude<BasemapKind, "none" | "grid">,
   { url: string; maximumLevel: number }
 > = {
   "amap-satellite": {
@@ -159,6 +164,19 @@ export function createCesiumViewer(
   function setBasemap(kind: BasemapKind): void {
     viewer.imageryLayers.removeAll();
     if (kind === "none") {
+      requestRender();
+      return;
+    }
+    // 离线网格：不依赖网络瓦片，影像加载失败时的兜底底图
+    if (kind === "grid") {
+      viewer.imageryLayers.addImageryProvider(
+        new Cesium.GridImageryProvider({
+          cells: 8,
+          color: Cesium.Color.fromCssColorString("#1b2c44").withAlpha(0.6),
+          glowColor: Cesium.Color.fromCssColorString("#0e1a2b").withAlpha(0.3),
+          backgroundColor: Cesium.Color.fromCssColorString("#07101d"),
+        }),
+      );
       requestRender();
       return;
     }

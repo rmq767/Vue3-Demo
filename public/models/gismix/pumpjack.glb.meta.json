@@ -1,0 +1,74 @@
+{
+  "file": "pumpjack.glb",
+  "source": "pumpjack",
+  "unit": "meter",
+  "upAxis": "+Y",
+  "forwardAxis": "+Z",
+  "generator": "gltf-model-forge",
+  "options": {
+    "h": 9.5,
+    "seed": 1
+  },
+  "bounds": {
+    "min": [
+      -3.225,
+      0,
+      -1.7
+    ],
+    "max": [
+      5.043,
+      9.079,
+      1.7
+    ],
+    "size": [
+      8.268,
+      9.079,
+      3.4
+    ]
+  },
+  "triangles": 1448,
+  "vertices": 3048,
+  "meshes": 18,
+  "parts": 18,
+  "merged": false,
+  "materials": [
+    "concrete",
+    "steelDark",
+    "steel",
+    "steelBlue",
+    "paintRed",
+    "metal",
+    "paintYellow"
+  ],
+  "textures": {
+    "enabled": true,
+    "sets": [
+      {
+        "set": "concrete",
+        "size": 256,
+        "dataSize": 128
+      },
+      {
+        "set": "steel",
+        "size": 256,
+        "dataSize": 128
+      },
+      {
+        "set": "paintedSteel",
+        "size": 256,
+        "dataSize": 128
+      }
+    ],
+    "images": 9,
+    "imageBytes": 239078
+  },
+  "info": {
+    "height": 6.808,
+    "totalHeight": 9.5,
+    "base": [
+      6,
+      3
+    ],
+    "ladderSide": 1
+  }
+}
