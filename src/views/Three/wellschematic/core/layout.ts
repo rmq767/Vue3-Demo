@@ -1,4 +1,4 @@
-import type { LabelKey, ViewPreset } from "./data";
+import type { LabelKey, ViewPreset } from "./types";
 
 export interface LabelOffset {
   /** 标签贴近引线一侧距锚点的水平像素偏移（side=right 为正方向） */

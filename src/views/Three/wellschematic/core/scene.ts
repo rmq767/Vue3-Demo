@@ -1,49 +1,60 @@
 import * as THREE from "three";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
-import {
-  BOTTOM_MD,
-  PUMP_MD,
-  TUBING_BOTTOM_MD,
-  colorAtMd,
-  samplePath,
-  trajectoryAt,
-  type LabelKey,
-  type RgbColor,
-  type TabKey,
-  type ViewPreset,
-} from "./data";
+import { STRUCT_COLORS } from "./palette";
+import { colorAtMd } from "./profile";
+import { sampleTrajectory, trajectoryAt } from "./trajectory";
+import type {
+  LabelKey,
+  MetricDomain,
+  RgbColor,
+  TabKey,
+  ViewPreset,
+  WellContext,
+} from "./types";
 
 /** 场景比例：水平位移与垂深使用同一比例，1 m → 0.013 场景单位，三向等比例、不做垂向夸张 */
-export const WORLD_SCALE = { x: 0.013, y: 0.013 };
+export const WORLD_SCALE = { x: 0.013, y: 0.013, z: 0.013 };
 
-/** 三维深度网格范围（场景单位） */
+/** 三维深度网格范围（场景单位），适配带方位变化的轨迹 */
 export const GRID_BOUNDS = {
   xMin: -2.6,
-  xMax: 37.0,
+  xMax: 35.5,
   zMin: -5.5,
-  zMax: 5.5,
+  zMax: 10.5,
   yTop: 1.8,
   yBottom: -21.0,
 };
 
 export const GRID_TICKS = [0, 500, 1000, 1500];
 
-export function mdToWorld(md: number, target = new THREE.Vector3()): THREE.Vector3 {
-  const p = trajectoryAt(md);
-  return target.set(p.dis * WORLD_SCALE.x, -p.tvd * WORLD_SCALE.y, 0);
+export function mdToWorld(
+  ctx: WellContext,
+  md: number,
+  target = new THREE.Vector3()
+): THREE.Vector3 {
+  const p = trajectoryAt(ctx.traj, md);
+  return target.set(
+    p.x * WORLD_SCALE.x,
+    -p.tvd * WORLD_SCALE.y,
+    p.z * WORLD_SCALE.z
+  );
 }
 
-export function annotationAnchorWorld(md: number, key: LabelKey): THREE.Vector3 {
+export function annotationAnchorWorld(
+  ctx: WellContext,
+  md: number,
+  key: LabelKey
+): THREE.Vector3 {
   if (key === "wellhead") return new THREE.Vector3(0, 0.62, 0);
   if (key === "casingShoe") {
-    const p = mdToWorld(md);
+    const p = mdToWorld(ctx, md);
     return p.add(new THREE.Vector3(0.32, -0.34, 0.38));
   }
   if (key === "wellBottom") {
-    const p = mdToWorld(md);
+    const p = mdToWorld(ctx, md);
     return p.add(new THREE.Vector3(0.3, -0.18, 0.25));
   }
-  return mdToWorld(md);
+  return mdToWorld(ctx, md);
 }
 
 export interface GridTickWorld {
@@ -79,8 +90,10 @@ export interface WellSceneOptions {
 }
 
 export interface WellSceneController {
-  setTab(tab: TabKey): void;
+  setTab(tab: TabKey, domain: MetricDomain | null): void;
   applyView(view: ViewPreset, instant?: boolean): void;
+  setActive(active: boolean): void;
+  prepareCapture(): void;
   resize(): void;
   requestRender(): void;
   project(world: THREE.Vector3): ProjectedPoint;
@@ -89,21 +102,16 @@ export interface WellSceneController {
 }
 
 const SCENE_COLORS = {
-  halo: 0xc2ccd6,
-  structureCasing: 0x89a3bc,
-  structureTubing: 0x2f74bd,
-  pump: 0xf28c28,
   wellheadDark: 0x3a4f66,
   wellheadMid: 0x4c637b,
   wellheadLight: 0x5d768f,
-  shoe: 0x6f8ca6,
   grid: 0xd5e0ea,
   gridOutline: 0xbccfe0,
 };
 
 const CAMERA_FOV = 30;
-const CAMERA_TARGET = new THREE.Vector3(17.0, -9.4, 0);
-const FIT_RADIUS = 19.6;
+const CAMERA_TARGET = new THREE.Vector3(16.5, -9.4, 2.5);
+const FIT_RADIUS = 21.5;
 
 const VIEW_PRESETS: Record<
   ViewPreset,
@@ -124,15 +132,22 @@ function rgbToLinearColor(rgb: RgbColor): THREE.Color {
   );
 }
 
+/** 套管外径（mm）→ 世界半径：线性映射，最内层 0.58、最外层 0.95，保证层次清晰且小于网格 */
+function casingRadius(odMm: number): number {
+  const t = Math.min(Math.max((odMm - 177.8) / (508 - 177.8), 0), 1);
+  return 0.58 + t * (0.95 - 0.58);
+}
+
 function buildTubeGeometry(
+  ctx: WellContext,
   mdStart: number,
   mdEnd: number,
   radius: number,
   radialSegments: number,
   colorAt?: (md: number) => RgbColor
 ): THREE.BufferGeometry {
-  const samples = samplePath(mdStart, mdEnd, 8);
-  const centers = samples.map((s) => mdToWorld(s.md));
+  const samples = sampleTrajectory(ctx.traj, mdStart, mdEnd, 8);
+  const centers = samples.map((s) => mdToWorld(ctx, s.md));
   const positions: number[] = [];
   const normals: number[] = [];
   const colors: number[] = [];
@@ -304,6 +319,7 @@ function disposeChildren(group: THREE.Group) {
 
 export function createWellScene(
   host: HTMLElement,
+  ctx: WellContext,
   options: WellSceneOptions = {}
 ): WellSceneController {
   let width = host.clientWidth || 800;
@@ -313,6 +329,7 @@ export function createWellScene(
     antialias: true,
     alpha: true,
     powerPreference: "high-performance",
+    preserveDrawingBuffer: true,
   });
   renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
   renderer.setSize(width, height);
@@ -351,7 +368,7 @@ export function createWellScene(
 
   scene.add(buildGrid());
 
-  // ---- 静态部件：井口、螺杆泵、井底 / 套管鞋 ----
+  // ---- 静态部件：井口、抽油杆、螺杆泵、套管鞋环、人工井底 ----
   const wellhead = new THREE.Group();
   const wellheadParts: [number, number, number, number][] = [
     [1.15, 0.34, 0.17, SCENE_COLORS.wellheadMid],
@@ -372,18 +389,22 @@ export function createWellScene(
   });
   scene.add(wellhead);
 
-  const pumpPosition = mdToWorld(PUMP_MD);
-  const pumpTangent = new THREE.Vector3()
-    .subVectors(mdToWorld(PUMP_MD + 10), mdToWorld(PUMP_MD - 10))
-    .normalize();
+  const tangentAt = (md: number): THREE.Vector3 => {
+    const a = Math.max(md - 10, 0);
+    const b = Math.min(md + 10, ctx.traj.maxMd);
+    return new THREE.Vector3()
+      .subVectors(mdToWorld(ctx, b), mdToWorld(ctx, a))
+      .normalize();
+  };
+
   const pump = new THREE.Group();
-  pump.position.copy(pumpPosition);
+  pump.position.copy(mdToWorld(ctx, ctx.dataset.pump.md));
   pump.quaternion.setFromUnitVectors(
     new THREE.Vector3(0, 1, 0),
-    pumpTangent
+    tangentAt(ctx.dataset.pump.md)
   );
   const pumpRim = new THREE.Mesh(
-    new THREE.CapsuleGeometry(1.08, 0.24, 8, 22),
+    new THREE.CapsuleGeometry(0.34, 0.24, 8, 22),
     new THREE.MeshPhongMaterial({
       color: 0xfff8ee,
       shininess: 20,
@@ -392,9 +413,9 @@ export function createWellScene(
     })
   );
   const pumpBody = new THREE.Mesh(
-    new THREE.CapsuleGeometry(0.9, 0.6, 8, 22),
+    new THREE.CapsuleGeometry(0.29, 0.34, 8, 22),
     new THREE.MeshPhongMaterial({
-      color: SCENE_COLORS.pump,
+      color: new THREE.Color(ctx.dataset.pump.color),
       shininess: 60,
       specular: 0xffe0b5,
       emissive: 0x2b1300,
@@ -403,70 +424,103 @@ export function createWellScene(
   pump.add(pumpRim, pumpBody);
   scene.add(pump);
 
-  const shoe = new THREE.Mesh(
-    new THREE.SphereGeometry(0.86, 28, 18),
+  const shoeRings = new THREE.Group();
+  const shoeMaterial = new THREE.MeshPhongMaterial({
+    color: STRUCT_COLORS.shoe,
+    shininess: 40,
+    specular: 0xdbe6f2,
+  });
+  ctx.dataset.casings.forEach((casing) => {
+    const ring = new THREE.Mesh(
+      new THREE.TorusGeometry(casingRadius(casing.odMm) + 0.02, 0.03, 8, 28),
+      shoeMaterial
+    );
+    ring.position.copy(mdToWorld(ctx, casing.shoeMd));
+    ring.quaternion.setFromUnitVectors(
+      new THREE.Vector3(0, 0, 1),
+      tangentAt(casing.shoeMd)
+    );
+    shoeRings.add(ring);
+  });
+  scene.add(shoeRings);
+
+  const bottomMarker = new THREE.Mesh(
+    new THREE.SphereGeometry(0.28, 22, 16),
     new THREE.MeshPhongMaterial({
-      color: SCENE_COLORS.shoe,
+      color: STRUCT_COLORS.shoe,
       shininess: 55,
       specular: 0xe4eef8,
     })
   );
-  shoe.position.copy(mdToWorld(BOTTOM_MD));
-  scene.add(shoe);
+  bottomMarker.position.copy(mdToWorld(ctx, ctx.bottomMd));
+  scene.add(bottomMarker);
 
-  // ---- 随页签重建的井筒管体 ----
+  // ---- 随页签 / 色标重建的井筒管体 ----
   const tubeGroup = new THREE.Group();
   scene.add(tubeGroup);
 
-  const haloMaterial = new THREE.MeshPhongMaterial({
-    color: SCENE_COLORS.halo,
-    shininess: 6,
-    specular: 0x1a1a1a,
-    side: THREE.BackSide,
-  });
-
-  const rebuildTubes = (tab: TabKey) => {
+  const rebuildTubes = (tab: TabKey, domain: MetricDomain | null) => {
     disposeChildren(tubeGroup);
+    const structureMode = tab === "structure";
+    shoeRings.visible = structureMode;
+    // 泵体半径（0.34）小于各页签的管体半径，始终置顶绘制以便看清泵位置
+    pump.traverse((node) => {
+      const mesh = node as THREE.Mesh;
+      const material = mesh.material as THREE.MeshPhongMaterial | undefined;
+      if (!material) return;
+      material.depthTest = false;
+      mesh.renderOrder = 10;
+    });
 
     if (tab === "structure") {
-      // 套管：灰蓝，用背面渲染露出内腔，油管蓝管从中穿过，层次清晰
-      const casing = new THREE.Mesh(
-        buildTubeGeometry(0, BOTTOM_MD, 0.88, 22),
-        new THREE.MeshPhongMaterial({
-          color: SCENE_COLORS.structureCasing,
-          shininess: 14,
-          specular: 0x4a5c6e,
-          side: THREE.BackSide,
-        })
-      );
-      tubeGroup.add(casing);
-
-      const tubing = new THREE.Mesh(
-        buildTubeGeometry(0, TUBING_BOTTOM_MD, 0.37, 16),
-        new THREE.MeshPhongMaterial({
-          color: SCENE_COLORS.structureTubing,
-          shininess: 42,
-          specular: 0xb7d4f0,
-        })
-      );
-      tubeGroup.add(tubing);
+      // 井身结构按开次阶梯绘制：每层套管只画裸露井段（上一开套管鞋 → 本开套管鞋），
+      // 与二维结构图一致；纯色不透明，各层颜色连续、不混色
+      let prevShoe = 0;
+      ctx.dataset.casings.forEach((casing) => {
+        const start = Math.min(prevShoe, casing.shoeMd);
+        if (casing.shoeMd > start + 0.5) {
+          const casingMesh = new THREE.Mesh(
+            buildTubeGeometry(
+              ctx,
+              start,
+              casing.shoeMd,
+              casingRadius(casing.odMm),
+              22
+            ),
+            new THREE.MeshPhongMaterial({
+              color: new THREE.Color(casing.color),
+              shininess: 28,
+              specular: 0x8ea3b8,
+              side: THREE.DoubleSide,
+            })
+          );
+          tubeGroup.add(casingMesh);
+        }
+        prevShoe = casing.shoeMd;
+      });
       return;
     }
 
     // 外圈灰色管套（只画背面，形成环绕彩色管芯的灰边）
     const halo = new THREE.Mesh(
-      buildTubeGeometry(0, BOTTOM_MD, 0.88, 22),
-      haloMaterial
+      buildTubeGeometry(ctx, 0, ctx.bottomMd, 0.88, 22),
+      new THREE.MeshPhongMaterial({
+        color: STRUCT_COLORS.halo,
+        shininess: 6,
+        specular: 0x1a1a1a,
+        side: THREE.BackSide,
+      })
     );
     tubeGroup.add(halo);
 
     // 彩色管芯：按剖面着色，无有效结果的井段取中性灰
     const coreGeometry = buildTubeGeometry(
+      ctx,
       0,
-      BOTTOM_MD,
+      ctx.bottomMd,
       0.63,
       20,
-      (md) => colorAtMd(tab, md).color
+      (md) => colorAtMd(ctx, tab, md, domain).color
     );
     const core = new THREE.Mesh(
       coreGeometry,
@@ -479,13 +533,14 @@ export function createWellScene(
     tubeGroup.add(core);
   };
 
-  // ---- 相机预设与过渡 ----
+  // ---- 相机预设与按需渲染 ----
   let activeView: ViewPreset = "iso";
   let baseDistance = 92;
   let needsRender = true;
   let disposed = false;
   let userMoved = false;
   let rafId = 0;
+  let active = true;
   let tween: {
     fromPos: THREE.Vector3;
     toPos: THREE.Vector3;
@@ -515,8 +570,20 @@ export function createWellScene(
     );
   };
 
+  const schedule = () => {
+    if (disposed || rafId || !active || document.hidden) return;
+    rafId = requestAnimationFrame(tick);
+  };
+
   const requestRender = () => {
     needsRender = true;
+    schedule();
+  };
+
+  const renderNow = () => {
+    camera.updateMatrixWorld();
+    renderer.render(scene, camera);
+    options.onRender?.();
   };
 
   const applyView = (view: ViewPreset, instant = false) => {
@@ -548,19 +615,23 @@ export function createWellScene(
   });
   controls.addEventListener("change", requestRender);
 
+  const tmpView = new THREE.Vector3();
+  const tmpProj = new THREE.Vector3();
+
   const project = (world: THREE.Vector3): ProjectedPoint => {
-    const viewSpace = world.clone().applyMatrix4(camera.matrixWorldInverse);
-    const ndc = world.clone().project(camera);
+    tmpView.copy(world).applyMatrix4(camera.matrixWorldInverse);
+    tmpProj.copy(world).project(camera);
     return {
-      x: (ndc.x * 0.5 + 0.5) * width,
-      y: (-ndc.y * 0.5 + 0.5) * height,
-      visible: viewSpace.z < -0.05 && ndc.z < 1,
+      x: (tmpProj.x * 0.5 + 0.5) * width,
+      y: (-tmpProj.y * 0.5 + 0.5) * height,
+      visible: tmpView.z < -0.05 && tmpProj.z < 1,
     };
   };
 
   const resize = () => {
     width = host.clientWidth || width;
     height = host.clientHeight || height;
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
     renderer.setSize(width, height);
     camera.aspect = width / Math.max(height, 1);
     camera.updateProjectionMatrix();
@@ -574,14 +645,33 @@ export function createWellScene(
     requestRender();
   };
 
-  const setTab = (tab: TabKey) => {
-    rebuildTubes(tab);
+  const setTab = (tab: TabKey, domain: MetricDomain | null) => {
+    rebuildTubes(tab, domain);
     requestRender();
   };
 
-  const tick = (now: number) => {
+  const setActive = (value: boolean) => {
+    if (active === value) return;
+    active = value;
+    if (!active) {
+      if (rafId) {
+        cancelAnimationFrame(rafId);
+        rafId = 0;
+      }
+      return;
+    }
+    requestRender();
+  };
+
+  const prepareCapture = () => {
     if (disposed) return;
-    rafId = requestAnimationFrame(tick);
+    renderNow();
+  };
+
+  function tick(now: number) {
+    rafId = 0;
+    if (disposed) return;
+    let more = false;
 
     if (tween) {
       const raw = Math.min((now - tween.start) / tween.duration, 1);
@@ -589,27 +679,50 @@ export function createWellScene(
       camera.position.lerpVectors(tween.fromPos, tween.toPos, t);
       controls.target.copy(CAMERA_TARGET);
       if (raw >= 1) tween = null;
-      requestRender();
+      needsRender = true;
+      more = true;
     }
 
-    controls.update();
+    // 阻尼未收敛时 update() 返回 true，需要继续逐帧推进直到静止
+    if (controls.update()) {
+      needsRender = true;
+      more = true;
+    }
 
-    if (!needsRender) return;
-    needsRender = false;
-    camera.updateMatrixWorld();
-    renderer.render(scene, camera);
-    options.onRender?.();
+    if (needsRender) {
+      needsRender = false;
+      renderNow();
+    }
+
+    if (more) schedule();
+  }
+
+  const onVisibilityChange = () => {
+    if (disposed) return;
+    if (document.hidden) {
+      if (rafId) {
+        cancelAnimationFrame(rafId);
+        rafId = 0;
+      }
+      return;
+    }
+    requestRender();
   };
+
+  document.addEventListener("visibilitychange", onVisibilityChange);
 
   // 初始化
   computeBaseDistance();
   applyView("iso", true);
-  rafId = requestAnimationFrame(tick);
+  rebuildTubes("structure", null);
+  schedule();
 
   const dispose = () => {
     if (disposed) return;
     disposed = true;
-    cancelAnimationFrame(rafId);
+    document.removeEventListener("visibilitychange", onVisibilityChange);
+    if (rafId) cancelAnimationFrame(rafId);
+    rafId = 0;
     controls.dispose();
     disposeChildren(scene as unknown as THREE.Group);
     renderer.dispose();
@@ -621,6 +734,8 @@ export function createWellScene(
   return {
     setTab,
     applyView,
+    setActive,
+    prepareCapture,
     resize,
     requestRender,
     project,

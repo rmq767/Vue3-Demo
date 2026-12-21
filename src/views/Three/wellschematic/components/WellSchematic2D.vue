@@ -1,6 +1,12 @@
 <template>
-  <div class="planar">
+  <div
+    ref="wrapRef"
+    class="planar"
+    @pointermove="onPointerMove"
+    @pointerleave="onPointerLeave"
+  >
     <svg
+      ref="svgRef"
       class="planar-svg"
       :viewBox="`0 0 ${VB_W} ${VB_H}`"
       preserveAspectRatio="xMidYMid meet"
@@ -104,37 +110,130 @@
       <!-- 井筒 -->
       <g class="well">
         <template v-if="tab === 'structure'">
+          <!-- 井眼：按开次阶梯（外轮廓 + 空白井眼） -->
+          <template v-for="h in holeSections" :key="`hole${h.key}`">
+            <path
+              :d="h.d"
+              fill="none"
+              :stroke="STRUCT_COLORS.holeWall"
+              :stroke-width="h.width"
+              stroke-linecap="butt"
+              stroke-linejoin="round"
+            />
+            <path
+              :d="h.d"
+              fill="none"
+              :stroke="STRUCT_COLORS.holeFill"
+              :stroke-width="Math.max(h.width - 2.4, 1)"
+              stroke-linecap="butt"
+              stroke-linejoin="round"
+            />
+          </template>
+          <!-- 水泥环：各开次裸眼段环空 -->
           <path
-            :d="fullPathD"
+            v-for="c in cementPaths"
+            :key="`cm${c.key}`"
+            :d="c.d"
             fill="none"
-            stroke="#8ba4bc"
-            stroke-width="15"
-            stroke-linecap="round"
+            :stroke="STRUCT_COLORS.cement"
+            :stroke-width="c.width"
+            stroke-linecap="butt"
             stroke-linejoin="round"
           />
+          <!-- 各层套管：外 → 内，双线管壁 -->
+          <template v-for="c in casingViews" :key="`cs${c.key}`">
+            <path
+              :d="c.d"
+              fill="none"
+              :stroke="c.color"
+              :stroke-width="c.width"
+              stroke-linecap="butt"
+              stroke-linejoin="round"
+            />
+            <path
+              :d="c.d"
+              fill="none"
+              stroke="#f4f7fa"
+              :stroke-width="c.innerWidth"
+              stroke-linecap="butt"
+              stroke-linejoin="round"
+            />
+          </template>
+          <!-- 油管（井口 → 泵顶） -->
           <path
-            :d="fullPathD"
+            :d="tubingPathD"
             fill="none"
-            stroke="#c5d2df"
-            stroke-width="9.5"
-            stroke-linecap="round"
+            :stroke="ctx.dataset.tubing.color"
+            stroke-width="3.6"
+            stroke-linecap="butt"
             stroke-linejoin="round"
           />
           <path
             :d="tubingPathD"
             fill="none"
-            stroke="#1f5d9c"
-            stroke-width="8.5"
-            stroke-linecap="round"
+            stroke="#eaf2fa"
+            stroke-width="1.3"
+            stroke-linecap="butt"
             stroke-linejoin="round"
           />
+          <!-- 尾管（泵下 → 管柱底）与筛管段 -->
+          <template v-if="tailpipeD">
+            <path
+              :d="tailpipeD"
+              fill="none"
+              :stroke="STRUCT_COLORS.tailpipe"
+              stroke-width="3.2"
+              stroke-linecap="butt"
+              stroke-linejoin="round"
+            />
+            <path
+              :d="tailpipeD"
+              fill="none"
+              stroke="#eef3f7"
+              stroke-width="1.1"
+              stroke-linecap="butt"
+              stroke-linejoin="round"
+            />
+          </template>
           <path
-            :d="tubingPathD"
+            v-if="screenD"
+            :d="screenD"
             fill="none"
-            stroke="#3d8ddb"
-            stroke-width="4.6"
-            stroke-linecap="round"
+            :stroke="STRUCT_COLORS.screen"
+            stroke-width="3.2"
+            stroke-dasharray="1.6 2.2"
+            stroke-linecap="butt"
             stroke-linejoin="round"
+          />
+          <!-- 抽油杆（井口 → 泵顶） -->
+          <path
+            :d="rodPathD"
+            fill="none"
+            :stroke="STRUCT_COLORS.rod"
+            stroke-width="1.5"
+            stroke-linecap="butt"
+            stroke-linejoin="round"
+          />
+          <!-- 丝堵 -->
+          <circle
+            v-if="plugPos"
+            :cx="plugPos.x.toFixed(1)"
+            :cy="plugPos.y.toFixed(1)"
+            r="2.4"
+            :fill="STRUCT_COLORS.rod"
+            stroke="#ffffff"
+            stroke-width="1"
+          />
+          <!-- 各层套管鞋 -->
+          <circle
+            v-for="c in casingViews"
+            :key="`shoe${c.key}`"
+            :cx="c.shoe.x.toFixed(1)"
+            :cy="c.shoe.y.toFixed(1)"
+            r="2.6"
+            :fill="c.color"
+            stroke="#ffffff"
+            stroke-width="1.1"
           />
         </template>
         <template v-else>
@@ -159,21 +258,21 @@
           />
         </template>
 
-        <!-- 螺杆泵：橙色胶囊符号盖在管上 -->
+        <!-- 螺杆泵：胶囊符号盖在管上 -->
         <g
           :transform="`translate(${pumpSvg.x.toFixed(1)} ${pumpSvg.y.toFixed(
             1
           )}) rotate(${pumpSvg.angle.toFixed(1)})`"
         >
           <rect
-            x="-19"
-            y="-10"
-            width="38"
-            height="20"
-            rx="10"
-            fill="#f28c28"
+            x="-6.5"
+            y="-4"
+            width="13"
+            height="8"
+            rx="4"
+            :fill="ctx.dataset.pump.color"
             stroke="#ffffff"
-            stroke-width="2.4"
+            stroke-width="1.4"
           />
         </g>
 
@@ -211,10 +310,10 @@
           />
         </g>
 
-        <!-- 井底 / 套管鞋 -->
+        <!-- 人工井底 -->
         <g :transform="`translate(${endSvg.x.toFixed(1)} ${endSvg.y.toFixed(1)})`">
-          <circle r="9.5" fill="#6f8ca6" stroke="#ffffff" stroke-width="2.2" />
-          <circle cx="-2.6" cy="-2.6" r="2.6" fill="#ffffff" fill-opacity="0.38" />
+          <circle r="5.5" :fill="STRUCT_COLORS.shoe" stroke="#ffffff" stroke-width="1.8" />
+          <circle cx="-1.6" cy="-1.6" r="1.6" fill="#ffffff" fill-opacity="0.38" />
         </g>
       </g>
 
@@ -231,7 +330,7 @@
           />
           <path :d="view.arrowPath" :fill="view.accent" opacity="0.9" />
           <text
-            :x="view.lx"
+            :x="view.tx"
             :y="view.firstY"
             :text-anchor="view.textAnchor"
             class="anno-text anno-title"
@@ -241,7 +340,7 @@
           <text
             v-for="(row, index) in view.rows"
             :key="index"
-            :x="view.lx"
+            :x="view.tx"
             :y="view.firstY + (index + 1) * view.lineHeight"
             :text-anchor="view.textAnchor"
             class="anno-text anno-row"
@@ -251,7 +350,24 @@
           </text>
         </g>
       </g>
+
+      <circle
+        v-if="hover"
+        class="hover-dot"
+        :cx="hover.sx.toFixed(1)"
+        :cy="hover.sy.toFixed(1)"
+        r="5"
+      />
     </svg>
+
+    <WellReadoutTip
+      v-if="hover && tipPos && readout"
+      :x="tipPos.x"
+      :y="tipPos.y"
+      :readout="readout"
+      :width="tipPos.width"
+      :height="tipPos.height"
+    />
   </div>
 </template>
 
@@ -260,23 +376,27 @@ export default { name: "WellSchematic2D" };
 </script>
 
 <script lang="ts" setup>
-import { computed } from "vue";
-import {
-  BOTTOM_MD,
-  PUMP_MD,
-  TUBING_BOTTOM_MD,
-  colorAtMd,
-  rgbCss,
-  samplePath,
-  trajectoryAt,
-  type Annotation,
-  type TabKey,
-} from "../core/data";
+import { computed, ref } from "vue";
+import WellReadoutTip from "./WellReadoutTip.vue";
 import { LABEL_OFFSETS_2D } from "../core/layout";
+import { resolveLabelPositions, type LabelRect } from "../core/labelLayout";
+import { STRUCT_COLORS } from "../core/palette";
+import { colorAtMd } from "../core/profile";
+import { buildReadout, findNearestSample, type ReadoutSample } from "../core/readout";
+import { sampleTrajectory, trajectoryAt } from "../core/trajectory";
+import type {
+  Annotation,
+  LabelKey,
+  MetricDomain,
+  TabKey,
+  WellContext,
+} from "../core/types";
 
 const props = defineProps<{
+  ctx: WellContext;
   tab: TabKey;
   annotations: Annotation[];
+  domain: MetricDomain | null;
 }>();
 
 const VB_W = 1140;
@@ -302,7 +422,7 @@ const dTicks = [0, 500, 1000, 1500, 2000, 2500].map((dis) => ({
 }));
 
 const svgPoint = (md: number) => {
-  const point = trajectoryAt(md);
+  const point = trajectoryAt(props.ctx.traj, md);
   return {
     x: X0 + point.dis * SCALE,
     y: Y0 + point.tvd * SCALE,
@@ -310,26 +430,140 @@ const svgPoint = (md: number) => {
 };
 
 const pathString = (mdStart: number, mdEnd: number) => {
-  const points = samplePath(mdStart, mdEnd, 8).map((p) => {
+  const points = sampleTrajectory(props.ctx.traj, mdStart, mdEnd, 8).map((p) => {
     const svg = svgPoint(p.md);
     return `${svg.x.toFixed(1)} ${svg.y.toFixed(1)}`;
   });
   return `M ${points.join(" L ")}`;
 };
 
-const fullPathD = computed(() => pathString(0, BOTTOM_MD));
-const tubingPathD = computed(() => pathString(0, TUBING_BOTTOM_MD));
+const fullPathD = computed(() => pathString(0, props.ctx.bottomMd));
 
-const endSvg = computed(() => svgPoint(BOTTOM_MD));
+/** 套管外径（mm）→ SVG 像素宽度：按真实外径比例放大，保证各层可分辨 */
+const casingWidthPx = (odMm: number) => {
+  const t = Math.min(Math.max((odMm - 177.8) / (508 - 177.8), 0), 1);
+  return 9.5 + 16.5 * Math.pow(t, 0.8);
+};
+
+/** 井眼宽度 = 套管宽度 × (钻头直径 / 套管外径) */
+const holeWidthPx = (casing: { odMm: number; bitMm: number }) => {
+  const ratio = Math.min(Math.max(casing.bitMm / casing.odMm, 1.05), 1.6);
+  return casingWidthPx(casing.odMm) * ratio;
+};
+
+const pumpMd = computed(() => props.ctx.dataset.pump.md);
+const tubingBottomMd = computed(() => props.ctx.dataset.tubing.bottomMd);
+
+// 油管下至泵顶；泵下为尾管 / 筛管至管柱底
+const tubingPathD = computed(() => pathString(0, pumpMd.value));
+const rodPathD = computed(() => pathString(0, pumpMd.value));
+const tailpipeD = computed(() =>
+  tubingBottomMd.value > pumpMd.value + 0.5
+    ? pathString(pumpMd.value, tubingBottomMd.value)
+    : ""
+);
+const screenD = computed(() => {
+  const from = Math.max(props.ctx.dataset.tubing.screenTopMd, pumpMd.value);
+  return tubingBottomMd.value > from + 0.5
+    ? pathString(from, tubingBottomMd.value)
+    : "";
+});
+const plugPos = computed(() => svgPoint(tubingBottomMd.value));
+
+const endSvg = computed(() => svgPoint(props.ctx.bottomMd));
 
 const pumpSvg = computed(() => {
-  const center = svgPoint(PUMP_MD);
-  const before = svgPoint(PUMP_MD - 8);
-  const after = svgPoint(PUMP_MD + 8);
+  const md = props.ctx.dataset.pump.md;
+  const center = svgPoint(md);
+  const before = svgPoint(Math.max(md - 8, 0));
+  const after = svgPoint(Math.min(md + 8, props.ctx.traj.maxMd));
   const angle =
     (Math.atan2(after.y - before.y, after.x - before.x) * 180) / Math.PI;
   return { x: center.x, y: center.y, angle };
 });
+
+interface HoleSection {
+  key: string;
+  d: string;
+  width: number;
+}
+
+/** 井眼轮廓：按开次阶梯（上一开套管鞋 → 本开套管鞋），最内层鞋下为口袋裸眼 */
+const holeSections = computed<HoleSection[]>(() => {
+  const casings = props.ctx.dataset.casings;
+  if (!casings.length) {
+    return [{ key: "all", d: pathString(0, props.ctx.bottomMd), width: 12 }];
+  }
+  const list: HoleSection[] = [];
+  let prevShoe = 0;
+  casings.forEach((casing, index) => {
+    const start = Math.min(prevShoe, casing.shoeMd);
+    if (casing.shoeMd > start + 0.5) {
+      list.push({
+        key: `h${index}`,
+        d: pathString(start, casing.shoeMd),
+        width: holeWidthPx(casing),
+      });
+    }
+    prevShoe = casing.shoeMd;
+  });
+  const last = casings[casings.length - 1];
+  if (props.ctx.bottomMd > last.shoeMd + 0.5) {
+    list.push({
+      key: "rat",
+      d: pathString(last.shoeMd, props.ctx.bottomMd),
+      width: holeWidthPx(last),
+    });
+  }
+  return list;
+});
+
+interface CementPath {
+  key: string;
+  d: string;
+  width: number;
+}
+
+/** 水泥环：各开次裸眼段环空（封固段的上界取水泥返高与该开裸眼顶的较大值） */
+const cementPaths = computed<CementPath[]>(() => {
+  const list: CementPath[] = [];
+  let prevShoe = 0;
+  props.ctx.dataset.casings.forEach((casing, index) => {
+    const from = Math.max(casing.cementTopMd, prevShoe);
+    if (casing.shoeMd > from + 0.5) {
+      list.push({
+        key: `cm${index}`,
+        d: pathString(from, casing.shoeMd),
+        width: Math.max(holeWidthPx(casing) - 2.4, 1),
+      });
+    }
+    prevShoe = casing.shoeMd;
+  });
+  return list;
+});
+
+interface CasingView {
+  key: string;
+  d: string;
+  width: number;
+  innerWidth: number;
+  color: string;
+  shoe: { x: number; y: number };
+}
+
+const casingViews = computed<CasingView[]>(() =>
+  props.ctx.dataset.casings.map((casing, index) => {
+    const width = casingWidthPx(casing.odMm);
+    return {
+      key: `${index}`,
+      d: pathString(0, casing.shoeMd),
+      width,
+      innerWidth: Math.max(width - 3, 1.2),
+      color: casing.color,
+      shoe: svgPoint(casing.shoeMd),
+    };
+  })
+);
 
 interface ColorSegment {
   x1: string;
@@ -341,7 +575,7 @@ interface ColorSegment {
 
 const colorSegments = computed<ColorSegment[]>(() => {
   if (props.tab === "structure") return [];
-  const points = samplePath(0, BOTTOM_MD, 10);
+  const points = sampleTrajectory(props.ctx.traj, 0, props.ctx.bottomMd, 10);
   const segments: ColorSegment[] = [];
   for (let i = 0; i < points.length - 1; i++) {
     const a = points[i];
@@ -349,30 +583,48 @@ const colorSegments = computed<ColorSegment[]>(() => {
     const sa = svgPoint(a.md);
     const sb = svgPoint(b.md);
     const midMd = (a.md + b.md) / 2;
-    const color = colorAtMd(props.tab, midMd);
+    const color = colorAtMd(props.ctx, props.tab, midMd, props.domain);
     segments.push({
       x1: sa.x.toFixed(1),
       y1: sa.y.toFixed(1),
       x2: sb.x.toFixed(1),
       y2: sb.y.toFixed(1),
-      stroke: rgbCss(color.color),
+      stroke: `rgb(${color.color.r}, ${color.color.g}, ${color.color.b})`,
     });
   }
   return segments;
 });
 
+function isWideChar(ch: string): boolean {
+  const code = ch.codePointAt(0) ?? 0;
+  return code > 0x2e80;
+}
+
+function estimateTextWidth(text: string, fontSize: number): number {
+  let width = 0;
+  for (const ch of text) {
+    width += isWideChar(ch) ? fontSize : fontSize * 0.56;
+  }
+  return width;
+}
+
 interface AnnotationView extends Annotation {
-  lx: number;
-  ly: number;
-  textAnchor: "start" | "end";
+  tx: number;
   firstY: number;
   lineHeight: number;
+  textAnchor: "start" | "end";
   linePath: string;
   arrowPath: string;
 }
 
 const annotationViews = computed<AnnotationView[]>(() => {
-  return props.annotations.map((a) => {
+  const LINE_HEIGHT = 20;
+  const TITLE_SIZE = 15;
+  const ROW_SIZE = 13;
+
+  const candidates: (LabelRect & { anchorX: number; anchorY: number })[] = [];
+
+  props.annotations.forEach((a) => {
     const offset = LABEL_OFFSETS_2D[a.key];
     let ax: number;
     let ay: number;
@@ -383,23 +635,66 @@ const annotationViews = computed<AnnotationView[]>(() => {
       ax = endSvg.value.x - 3;
       ay = endSvg.value.y - 4;
     } else if (a.key === "casingShoe") {
-      ax = endSvg.value.x + 3;
-      ay = endSvg.value.y + 4;
+      const p = svgPoint(a.md);
+      ax = p.x + 3;
+      ay = p.y + 4;
     } else {
       const p = svgPoint(a.md);
       ax = p.x;
       ay = p.y;
     }
+
+    let w = estimateTextWidth(a.title, TITLE_SIZE);
+    a.rows.forEach((row) => {
+      const text = `${row.label ? `${row.label} ` : ""}${row.value}`;
+      w = Math.max(w, estimateTextWidth(text, ROW_SIZE));
+    });
+    const h = LINE_HEIGHT * (1 + a.rows.length);
+
     const lx = ax + offset.dx;
     const ly = ay + offset.dy;
+    const x = offset.side === "left" ? lx - w : lx;
+    const y = ly - h / 2;
+
+    candidates.push({
+      key: a.key,
+      x,
+      y,
+      w,
+      h,
+      anchorX: ax,
+      anchorY: ay,
+    });
+  });
+
+  const resolved = resolveLabelPositions(candidates, {
+    minX: 12,
+    minY: 12,
+    maxX: VB_W - 12,
+    maxY: VB_H - 12,
+  });
+
+  return props.annotations.map((a) => {
+    const offset = LABEL_OFFSETS_2D[a.key];
+    const item = candidates.find((c) => c.key === a.key)!;
+    const pos = resolved.get(a.key) ?? { x: item.x, y: item.y };
+    const ax = item.anchorX;
+    const ay = item.anchorY;
+    const w = item.w;
+    const h = item.h;
+
     const textAnchor: "start" | "end" =
       offset.side === "left" ? "end" : "start";
-    const lineHeight = 20;
-    const lineCount = 1 + a.rows.length;
-    const firstY = ly - ((lineCount - 1) * lineHeight) / 2 + 5;
+    const tx = textAnchor === "end" ? pos.x + w : pos.x;
+    const firstY = pos.y + 14;
 
-    const vx = ax - lx;
-    const vy = ay - ly;
+    // 引线起点：标签靠锚点一侧的边中点
+    const labelCenterX = pos.x + w / 2;
+    const edgeX = labelCenterX < ax ? pos.x + w : pos.x;
+    const edgeY = pos.y + h / 2;
+
+    const vx = ax - edgeX;
+    const vy = ay - edgeY;
     const len = Math.hypot(vx, vy) || 1;
     const ux = vx / len;
     const uy = vy / len;
@@ -414,12 +709,11 @@ const annotationViews = computed<AnnotationView[]>(() => {
 
     return {
       ...a,
-      lx,
-      ly,
-      textAnchor,
+      tx,
       firstY,
-      lineHeight,
-      linePath: `M ${lx.toFixed(1)} ${ly.toFixed(1)} L ${lineEndX.toFixed(
+      lineHeight: LINE_HEIGHT,
+      textAnchor,
+      linePath: `M ${edgeX.toFixed(1)} ${edgeY.toFixed(1)} L ${lineEndX.toFixed(
         1
       )} ${lineEndY.toFixed(1)}`,
       arrowPath: `M ${ax.toFixed(1)} ${ay.toFixed(1)} L ${(
@@ -432,6 +726,68 @@ const annotationViews = computed<AnnotationView[]>(() => {
     };
   });
 });
+
+// ---- 悬停读数 ----
+const wrapRef = ref<HTMLElement>();
+const svgRef = ref<SVGSVGElement>();
+const hover = ref<{ md: number; sx: number; sy: number } | null>(null);
+
+const readoutSamples = computed<ReadoutSample[]>(() => {
+  const points = sampleTrajectory(props.ctx.traj, 0, props.ctx.bottomMd, 10);
+  return points.map((p) => {
+    const svg = svgPoint(p.md);
+    return { md: p.md, x: svg.x, y: svg.y, visible: true };
+  });
+});
+
+const readout = computed(() =>
+  hover.value
+    ? buildReadout(props.ctx, props.tab, hover.value.md, props.domain)
+    : null
+);
+
+const tipPos = computed(() => {
+  const svg = svgRef.value;
+  const wrap = wrapRef.value;
+  if (!hover.value || !svg || !wrap) return null;
+  const ctm = svg.getScreenCTM();
+  if (!ctm) return null;
+  const point = svg.createSVGPoint();
+  point.x = hover.value.sx;
+  point.y = hover.value.sy;
+  const screen = point.matrixTransform(ctm);
+  const rect = wrap.getBoundingClientRect();
+  return {
+    x: screen.x - rect.left,
+    y: screen.y - rect.top,
+    width: wrap.clientWidth,
+    height: wrap.clientHeight,
+  };
+});
+
+const onPointerMove = (event: PointerEvent) => {
+  const svg = svgRef.value;
+  if (!svg) return;
+  const ctm = svg.getScreenCTM();
+  if (!ctm) return;
+  const point = svg.createSVGPoint();
+  point.x = event.clientX;
+  point.y = event.clientY;
+  const svgPointCoord = point.matrixTransform(ctm.inverse());
+  const sample = findNearestSample(
+    readoutSamples.value,
+    svgPointCoord.x,
+    svgPointCoord.y,
+    18
+  );
+  hover.value = sample
+    ? { md: sample.md, sx: sample.x, sy: sample.y }
+    : null;
+};
+
+const onPointerLeave = () => {
+  hover.value = null;
+};
 </script>
 
 <style lang="scss" scoped>
@@ -449,6 +805,14 @@ const annotationViews = computed<AnnotationView[]>(() => {
   width: 100%;
   height: 100%;
   overflow: visible;
+}
+
+.hover-dot {
+  fill: #1a6fa8;
+  stroke: #ffffff;
+  stroke-width: 2;
+  opacity: 0.95;
+  pointer-events: none;
 }
 
 .anno-text {
