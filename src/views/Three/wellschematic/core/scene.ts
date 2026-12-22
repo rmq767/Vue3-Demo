@@ -1,5 +1,7 @@
 import * as THREE from "three";
-import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
+import { disposeObject3D } from "@/utils/three/dispose";
+import type { ProjectedPoint } from "@/utils/three/project";
+import { createSceneCore } from "@/utils/three/sceneCore";
 import { STRUCT_COLORS } from "./palette";
 import { colorAtMd } from "./profile";
 import { sampleTrajectory, trajectoryAt } from "./trajectory";
@@ -78,12 +80,6 @@ export const GRID_UNIT_WORLD = new THREE.Vector3(
   GRID_BOUNDS.yTop + 1.55,
   GRID_BOUNDS.zMax
 );
-
-export interface ProjectedPoint {
-  x: number;
-  y: number;
-  visible: boolean;
-}
 
 export interface WellSceneOptions {
   onRender?: () => void;
@@ -302,59 +298,35 @@ function buildGrid(): THREE.Group {
   return group;
 }
 
-function disposeChildren(group: THREE.Group) {
-  const geometries = new Set<THREE.BufferGeometry>();
-  const materials = new Set<THREE.Material>();
-  group.traverse((node) => {
-    const mesh = node as THREE.Mesh;
-    if (mesh.geometry) geometries.add(mesh.geometry);
-    const mat = (mesh as THREE.Mesh).material;
-    if (Array.isArray(mat)) mat.forEach((m) => materials.add(m));
-    else if (mat) materials.add(mat);
-  });
-  geometries.forEach((g) => g.dispose());
-  materials.forEach((m) => m.dispose());
-  group.clear();
-}
-
 export function createWellScene(
   host: HTMLElement,
   ctx: WellContext,
   options: WellSceneOptions = {}
 ): WellSceneController {
-  let width = host.clientWidth || 800;
-  let height = host.clientHeight || 560;
-
-  const renderer = new THREE.WebGLRenderer({
-    antialias: true,
+  const core = createSceneCore(host, {
+    render: "onDemand",
     alpha: true,
-    powerPreference: "high-performance",
     preserveDrawingBuffer: true,
+    renderer: { powerPreference: "high-performance" },
+    camera: { fov: CAMERA_FOV, near: 0.1, far: 600 },
+    controls: {
+      target: [CAMERA_TARGET.x, CAMERA_TARGET.y, CAMERA_TARGET.z],
+      enableDamping: true,
+      dampingFactor: 0.09,
+      enablePan: false,
+      rotateSpeed: 0.62,
+      zoomSpeed: 0.72,
+    },
+    onRender: options.onRender,
+    onResize: () => handleResize(),
   });
-  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
-  renderer.setSize(width, height);
-  renderer.outputColorSpace = THREE.SRGBColorSpace;
-  renderer.toneMapping = THREE.NoToneMapping;
-  renderer.setClearColor(0x000000, 0);
-  renderer.domElement.setAttribute("aria-hidden", "true");
-  renderer.domElement.style.display = "block";
-  host.appendChild(renderer.domElement);
 
-  const scene = new THREE.Scene();
-  const camera = new THREE.PerspectiveCamera(
-    CAMERA_FOV,
-    width / Math.max(height, 1),
-    0.1,
-    600
-  );
-
-  const controls = new OrbitControls(camera, renderer.domElement);
-  controls.enableDamping = true;
-  controls.dampingFactor = 0.09;
-  controls.enablePan = false;
-  controls.rotateSpeed = 0.62;
-  controls.zoomSpeed = 0.72;
-  controls.target.copy(CAMERA_TARGET);
+  const { scene, camera, controls } = core;
+  if (!controls) {
+    core.dispose();
+    throw new Error("井身结构三维场景需要启用 OrbitControls");
+  }
+  core.renderer.domElement.setAttribute("aria-hidden", "true");
 
   // 光照：柔和天光 + 主光 + 补光，保证管体颜色接近色带原色
   const hemi = new THREE.HemisphereLight(0xffffff, 0xd6dfe8, 2.1);
@@ -460,7 +432,7 @@ export function createWellScene(
   scene.add(tubeGroup);
 
   const rebuildTubes = (tab: TabKey, domain: MetricDomain | null) => {
-    disposeChildren(tubeGroup);
+    disposeObject3D(tubeGroup);
     const structureMode = tab === "structure";
     shoeRings.visible = structureMode;
     // 泵体半径（0.34）小于各页签的管体半径，始终置顶绘制以便看清泵位置
@@ -522,7 +494,7 @@ export function createWellScene(
       20,
       (md) => colorAtMd(ctx, tab, md, domain).color
     );
-    const core = new THREE.Mesh(
+    const coreMesh = new THREE.Mesh(
       coreGeometry,
       new THREE.MeshPhongMaterial({
         vertexColors: true,
@@ -530,17 +502,13 @@ export function createWellScene(
         specular: 0x3a3a3a,
       })
     );
-    tubeGroup.add(core);
+    tubeGroup.add(coreMesh);
   };
 
-  // ---- 相机预设与按需渲染 ----
+  // ---- 相机预设与缓动 ----
   let activeView: ViewPreset = "iso";
   let baseDistance = 92;
-  let needsRender = true;
-  let disposed = false;
   let userMoved = false;
-  let rafId = 0;
-  let active = true;
   let tween: {
     fromPos: THREE.Vector3;
     toPos: THREE.Vector3;
@@ -552,6 +520,7 @@ export function createWellScene(
     t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2;
 
   const computeBaseDistance = () => {
+    const { width, height } = core.getSize();
     const aspect = width / Math.max(height, 1);
     const halfV = THREE.MathUtils.degToRad(CAMERA_FOV / 2);
     const halfH = Math.atan(Math.tan(halfV) * Math.max(aspect, 0.35));
@@ -570,176 +539,80 @@ export function createWellScene(
     );
   };
 
-  const schedule = () => {
-    if (disposed || rafId || !active || document.hidden) return;
-    rafId = requestAnimationFrame(tick);
-  };
-
-  const requestRender = () => {
-    needsRender = true;
-    schedule();
-  };
-
-  const renderNow = () => {
-    camera.updateMatrixWorld();
-    renderer.render(scene, camera);
-    options.onRender?.();
-  };
-
   const applyView = (view: ViewPreset, instant = false) => {
     activeView = view;
     const targetPos = presetPosition(view);
-    const now = performance.now();
     if (instant) {
       tween = null;
       camera.position.copy(targetPos);
       controls.target.copy(CAMERA_TARGET);
       controls.update();
       userMoved = false;
-      requestRender();
+      core.requestRender();
       return;
     }
     tween = {
       fromPos: camera.position.clone(),
       toPos: targetPos,
-      start: now,
+      start: performance.now(),
       duration: 620,
     };
     userMoved = false;
-    requestRender();
+    core.requestRender();
   };
+
+  // 缓动在渲染帧内推进：先改相机位姿，再交给 controls.update() 与渲染
+  core.onFrame((now) => {
+    if (!tween) return;
+    const raw = Math.min((now - tween.start) / tween.duration, 1);
+    const t = easeInOutCubic(raw);
+    camera.position.lerpVectors(tween.fromPos, tween.toPos, t);
+    controls.target.copy(CAMERA_TARGET);
+    if (raw >= 1) {
+      tween = null;
+      return;
+    }
+    core.requestRender();
+  });
 
   controls.addEventListener("start", () => {
     tween = null;
     userMoved = true;
   });
-  controls.addEventListener("change", requestRender);
 
-  const tmpView = new THREE.Vector3();
-  const tmpProj = new THREE.Vector3();
-
-  const project = (world: THREE.Vector3): ProjectedPoint => {
-    tmpView.copy(world).applyMatrix4(camera.matrixWorldInverse);
-    tmpProj.copy(world).project(camera);
-    return {
-      x: (tmpProj.x * 0.5 + 0.5) * width,
-      y: (-tmpProj.y * 0.5 + 0.5) * height,
-      visible: tmpView.z < -0.05 && tmpProj.z < 1,
-    };
-  };
-
-  const resize = () => {
-    width = host.clientWidth || width;
-    height = host.clientHeight || height;
-    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
-    renderer.setSize(width, height);
-    camera.aspect = width / Math.max(height, 1);
-    camera.updateProjectionMatrix();
+  // 基座统一监听宿主尺寸变化，这里只负责按新宽高比重算取景距离
+  const handleResize = () => {
     computeBaseDistance();
     if (!userMoved && !tween) {
-      const pos = presetPosition(activeView);
-      camera.position.copy(pos);
+      camera.position.copy(presetPosition(activeView));
       controls.target.copy(CAMERA_TARGET);
       controls.update();
     }
-    requestRender();
   };
 
   const setTab = (tab: TabKey, domain: MetricDomain | null) => {
     rebuildTubes(tab, domain);
-    requestRender();
-  };
-
-  const setActive = (value: boolean) => {
-    if (active === value) return;
-    active = value;
-    if (!active) {
-      if (rafId) {
-        cancelAnimationFrame(rafId);
-        rafId = 0;
-      }
-      return;
-    }
-    requestRender();
+    core.requestRender();
   };
 
   const prepareCapture = () => {
-    if (disposed) return;
-    renderNow();
+    core.render();
   };
 
-  function tick(now: number) {
-    rafId = 0;
-    if (disposed) return;
-    let more = false;
-
-    if (tween) {
-      const raw = Math.min((now - tween.start) / tween.duration, 1);
-      const t = easeInOutCubic(raw);
-      camera.position.lerpVectors(tween.fromPos, tween.toPos, t);
-      controls.target.copy(CAMERA_TARGET);
-      if (raw >= 1) tween = null;
-      needsRender = true;
-      more = true;
-    }
-
-    // 阻尼未收敛时 update() 返回 true，需要继续逐帧推进直到静止
-    if (controls.update()) {
-      needsRender = true;
-      more = true;
-    }
-
-    if (needsRender) {
-      needsRender = false;
-      renderNow();
-    }
-
-    if (more) schedule();
-  }
-
-  const onVisibilityChange = () => {
-    if (disposed) return;
-    if (document.hidden) {
-      if (rafId) {
-        cancelAnimationFrame(rafId);
-        rafId = 0;
-      }
-      return;
-    }
-    requestRender();
-  };
-
-  document.addEventListener("visibilitychange", onVisibilityChange);
-
-  // 初始化
+  // 初始化：摆好初始视角与结构页签，首帧渲染由基座负责调度
   computeBaseDistance();
   applyView("iso", true);
   rebuildTubes("structure", null);
-  schedule();
-
-  const dispose = () => {
-    if (disposed) return;
-    disposed = true;
-    document.removeEventListener("visibilitychange", onVisibilityChange);
-    if (rafId) cancelAnimationFrame(rafId);
-    rafId = 0;
-    controls.dispose();
-    disposeChildren(scene as unknown as THREE.Group);
-    renderer.dispose();
-    if (renderer.domElement.parentElement === host) {
-      host.removeChild(renderer.domElement);
-    }
-  };
 
   return {
     setTab,
     applyView,
-    setActive,
+    setActive: core.setActive,
     prepareCapture,
-    resize,
-    requestRender,
-    project,
-    getSize: () => ({ width, height }),
-    dispose,
+    resize: core.resize,
+    requestRender: core.requestRender,
+    project: core.project,
+    getSize: core.getSize,
+    dispose: core.dispose,
   };
 }

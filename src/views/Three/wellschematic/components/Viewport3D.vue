@@ -126,7 +126,6 @@ const stageSize = ref({ width: 0, height: 0 });
 const gridTicks = GRID_TICK_WORLDS.map((tick) => ({ label: tick.label }));
 
 let scene: WellSceneController | null = null;
-let resizeObserver: ResizeObserver | null = null;
 
 const labelEls = new Map<LabelKey, HTMLElement>();
 const lineEls = new Map<LabelKey, SVGPathElement>();
@@ -391,12 +390,6 @@ const prepareCapture = () => {
   scene?.prepareCapture();
 };
 
-const onWindowResize = () => {
-  if (!scene) return;
-  scene.resize();
-  updateOverlay();
-};
-
 let canvasEl: HTMLCanvasElement | null = null;
 const onContextLost = (event: Event) => {
   event.preventDefault();
@@ -501,21 +494,11 @@ watch(
 );
 
 onMounted(() => {
-  const container = host.value!;
   scene = null;
   initScene();
-  resizeObserver = new ResizeObserver(() => {
-    scene?.resize();
-    updateOverlay();
-  });
-  resizeObserver.observe(container);
-  window.addEventListener("resize", onWindowResize);
 });
 
 onBeforeUnmount(() => {
-  resizeObserver?.disconnect();
-  resizeObserver = null;
-  window.removeEventListener("resize", onWindowResize);
   teardownScene();
   hover.value = null;
 });
