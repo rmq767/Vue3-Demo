@@ -1,0 +1,1 @@
+import{c as s}from"./cesiumViewer-Dd8QTTCE.js";import{s as t,f as n,X as a}from"./@vue-DA7aZJ6o.js";function f(u,r={}){const o=t(null);return n(()=>{const e=u.value;e&&(o.value=s(e,r))}),a(()=>{var e;(e=o.value)==null||e.destroy(),o.value=null}),o}export{f as u};
