@@ -4,9 +4,7 @@ import AutoImport from "unplugin-auto-import/vite";
 import Components from "unplugin-vue-components/vite";
 import { ElementPlusResolver } from "unplugin-vue-components/resolvers";
 import { resolve } from "path";
-import UnoCSS from "unocss/vite";
 import cesium from "vite-plugin-cesium";
-import vueJsx from "@vitejs/plugin-vue-jsx";
 
 const INVALID_CHAR_REGEX = /[\u0000-\u001F"#$&*+,:;<=>?[\]^`{|}\u007F]/g;
 const DRIVE_LETTER_REGEX = /^[a-z]:/i;
@@ -21,9 +19,7 @@ export default defineConfig({
     Components({
       resolvers: [ElementPlusResolver()],
     }),
-    UnoCSS(),
     cesium(),
-    vueJsx(),
   ],
   resolve: {
     // ↓路径别名
